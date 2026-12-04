@@ -44,7 +44,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 7 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T7
 
-- [ ] **T5 续接参数**
+- [x] **T5 续接参数**
       事项:I1
       交付:`resume` 出 `{program, args}`;未知 agent 原样返回调用方给的命令并带 `unsupportedResume`。
       主测层:模块内单测
@@ -292,3 +292,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `import --project <项目id> --agent <id>` 出 `{imported, skipped}`;别名必须先经 `agentById` 解析成 `agent.id` 再入库,否则去重键按拼写分叉
     2. 导入记录 `origin:'imported'` / `state:'exited'`;无 externalTitle 时 title 取 agent.name,无 activityAt 时字段整个缺省
     3. 导入是唯一会跨扫描持锁的写命令;T7 的并发用例若暴露 5s 等锁超时,优先把扫描挪到锁外而不是放宽去重语义
+- T5 续接参数 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 27% → 48%(任务后读数)
+  - 测试层:模块内单测契约 7/7 绿(五家 resumeArgv 逐字一致、未知带/不带 command、无 external、null 退化等内嵌断言)| 评审守卫 1 条(null 退化桩直测)| 模块间集成 无(T7 承接)| E2E 无
+  - 根工程:typecheck/build exit 0;根 test/lint 与 T1~T4 同(ConPTY 沙箱限制 + 冻结 src 的既有 error);CLI 全量 75 passed
+  - 基线:100ec07b
+  - 评审:reviewer(独立)——Important 1 条:null 退化只内嵌断言无法直测,已用导出 `registerAgents` 登记唯一 id 桩插件补 1 条用例并反向验证;Minor M1 补 `kimi-code → program:'kimi'` 别名断言;范围复审判「闭合」。M2(组级 `resume --help` 退 USAGE 2)挂起,T7 集成时裁决
+  - 裁决:契约「修改 commands/index.ts」按既有架构口径落为 `resume.ts` defineCommand + `main.ts` 一行副作用 import,`index.ts` 零改动;具名 action 取 `build`(对齐 `buildResume`);一次瞬时 8 skipped 无留档,但最终连续两轮(实现者 + reviewer)75/75 稳定绿,按 Windows 文件可见性竞态采信
+  - 变更登记:仅本文件 T4 块下新增 T5 完成块;四层文档其余部分未改
+  - 结论:
+    1. `resume --agent <id> [--external <id>] [--command <cmd>]` 出 `{program, args, unsupportedResume}`,别名经 `agentById` 归一后取 `agent.id`
+    2. 未知 agent 有 `--command` 时原样返回 program + `unsupportedResume:true`;无 command 抛 `AGENT_UNKNOWN`;五家 `resumeArgv` 与旧插件逐字一致
+    3. 单命令组省略 action 已可用;具名 action 为 `build`,`--help` 会显示它
