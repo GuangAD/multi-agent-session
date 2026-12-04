@@ -67,3 +67,16 @@
 - 判断:worktree 目录固定为 `<项目>/.worktree/<名称>`,其会话挂在所属项目下并在会话记录里携带 worktree 三项(目录、分支、起点分支);不把 worktree 目录注册成项目,不扫描 `.worktree/` 导入
 - 升格:ADR-0010
 - 波及:将来任何 worktree 相关特性;`PLAN.md` 附录 A5 原列的「worktree 模型不搬」由本次需求取代
+
+## J-012 迁往 herdr,业务逻辑下沉独立 CLI
+
+- 状态:有效 · 2026-12-04 · 来源:`docs/plans/2026-12-03-herdr-migration/brief.md` 第 5 节第 1、16、20、22、23、68 条
+- 判断:终端与界面改用 herdr(herdr-app 作窗口、herdr-core 管终端),不 fork Rust;mod 只经进程调用取 JSON,项目与会话记录、导入、续接、worktree 逻辑一律放在独立 Node CLI 里;mod 不读写 agent 存储、不自己存 JSON
+- 升格:ADR-0011
+- 波及:全部现有界面实现(PTY、xterm、hook 注入、主题 CSS)在迁移完成后退役;新增 agent 能力时先想 CLI 侧,再想 mod 侧
+
+## J-013 迁移期间旧 Electron 实现冻结
+
+- 状态:有效 · 2026-12-04 · 来源:`docs/plans/2026-12-03-herdr-migration/brief.md` 第 2 节非目标第 7 条、第 5 节第 2 条
+- 判断:herdr 迁移的三件事(I1/I2/I3)落地期间,`src/` 的 Electron 实现不删、不改、不修 bug,只作回退参照;CLI 内的扫描器与夹具是独立副本,允许与旧实现短期并存
+- 波及:迁移期间任何针对旧实现的功能请求一律挂起,登记到迁移完成后再判;两份扫描逻辑分叉的代价在删旧实现时一次收口
