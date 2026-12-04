@@ -30,7 +30,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 23 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T4、T7
 
-- [ ] **T3 agent 插件与五家扫描**
+- [x] **T3 agent 插件与五家扫描**
       事项:I1
       交付:五家扫描器与夹具迁入,`import --dry` 之外的扫描结果与旧实现逐字一致。
       主测层:模块内单测
@@ -266,3 +266,16 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. T3~T6 注册命令在 `cli/src/main.ts` 补副作用 import;参数解析用 `commands/index.ts` 的 `parseCommandArgs(args, flags[])` + `requireFlag`,`--force` 这类布尔 flag 要自己 `parseArgs`
     2. 所有写命令经 `updateStore(storePaths(), store => …)`,mutate 必须同步且不得嵌套调用;失败原文件不动、锁在 finally 释放
     3. Windows rename 对读者打开的目标会 EPERM,已在 `saveStore` 内置 2s/20ms 有界重试;下游不要绕过 `saveStore` 直接 rename
+- 变更登记(T3 中) | spec 命令面写 `scan --project --agent`,但 T1 的 runCli 强制两段(组+action),`scan --project X` 会退 2。裁决:单命令组(scan/import/resume)且 argv[1] 以 `-` 开头时省略 action,直接派发该组唯一命令;组内注册第二条命令后省略 action 退 2;`scan --project` 的值是项目目录绝对路径(T11 的 projectPath),`import --project` 是 store 里的项目 id(两者语义不同,已写进 spec 命令出参表)。改动落在 `cli/src/commands/index.ts` 与新增守卫用例,四层文档由主管同步,不回门 1(brief 第 5 节第 16、17 条只定八组,未定 action 令牌是否可省;属 spec 落点)
+- T3 agent 插件与五家扫描 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 24% → 41%(任务后读数)
+  - 测试层:模块内单测契约 5 条按文件拆成 8 个 it() 全绿(fixture 回放 5 / 空 home / 坏 jsonl / codex 取舍 / scan 命令)| 裁决守卫 1 条(单命令组省略 action 的正反两面)| 模块间集成 无(T7 承接)| E2E 无
+  - 根工程:typecheck/build exit 0;`pnpm test` 417/420(同 T1/T2,3 条 ConPTY 台架受沙箱 `tasklist` 限制);CLI 全量 57 passed
+  - 基线:e8db943a
+  - 评审:reviewer(独立)——Important 1 条:五家里 antigravity/pi/kimi 缺 fixture 回放,已补 3 条并各做反向验证(改坏 fixture 字段 → 转红 → 还原);Minor M1 补 `scan bogus` 退 2 的反向断言并验鉴别力;M2(`matchProjectDir` 零覆盖)挂起,T4 随件补。范围复审判「闭合」
+  - 裁决:spec 命令面 `scan --project --agent` 与 T1 两级分发冲突,按 A 案在 `runCli` 加窄规则——已知组 + 组内恰好一个命令 + argv[1] 以 `-` 开头时省略 action,直接派发;`scan --project` 是项目目录绝对路径(T11 的 projectPath),`import --project` 是 store 项目 id,两者语义不同,已在 spec 命令出参表写明
+  - 变更登记:spec.md 命令出参表补 scan/import/resume 三行与「单命令组省略 action」规则;本文件在 T2 块下登记了 T3 进行中的同名裁决(本次正式落账)
+  - 结论:
+    1. `scan --project <绝对路径> --agent <id>` 出 `{candidates}`,只读、不碰 store;T11 回填直接消费
+    2. 五家插件清单在 `cli/src/agents/plugins/index.ts`,顺序 claude/codex/antigravity/pi/kimi;`agentById` 支持 kimi 别名 `kimi-code`
+    3. 环境变量 `SOLOPORT_AGENT_HOME` 可把 agent home 指到临时目录,fixture 已逐字复制进 `cli/src/agents/plugins/*/__fixtures__/`;旧 `src/` 零改动

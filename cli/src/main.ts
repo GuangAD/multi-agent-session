@@ -4,6 +4,7 @@
 
 import './commands/project.js'
 import './commands/record.js'
+import './commands/scan.js'
 import './commands/session.js'
 import './commands/settings.js'
 import { runCli } from './commands/index.js'

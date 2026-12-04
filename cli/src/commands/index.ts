@@ -147,6 +147,37 @@ function failWith(error: unknown, fallbackCode: ErrorCode, fallbackExit: number)
   return coded?.exitCode ?? fallbackExit
 }
 
+// 执行已解析的命令并把返回值包成封套;返回值即退出码。封套识别的边界:成功封套必须 ok:true 且带 data 字段,
+// 失败封套必须 ok:false 且 error 是对象。其余形状(普通数据恰好带 ok 字段)一律当普通数据,
+// 否则会吞数据、或把数据当成失败
+async function runCommand(spec: CommandSpec, args: string[]): Promise<number> {
+  try {
+    const result = await spec.run(args)
+
+    if (isRecord(result) && result.ok === false && isRecord(result.error)) {
+      const error = result.error
+      const code = isErrorCode(error.code) ? error.code : 'STORE_IO'
+      writeFailure(
+        code,
+        typeof error.message === 'string' ? error.message : '处理函数返回了失败的封套',
+        typeof error.detail === 'string' ? error.detail : undefined
+      )
+      // 退出码与抛出同类码的错一致:用法类退 2,运行失败退 1
+      return exitCodeForCode(code)
+    }
+
+    if (isRecord(result) && result.ok === true && Object.hasOwn(result, 'data')) {
+      writeSuccess(result.data)
+      return EXIT_OK
+    }
+
+    writeSuccess(result)
+    return EXIT_OK
+  } catch (error) {
+    return failWith(error, 'STORE_IO', EXIT_FAIL)
+  }
+}
+
 export async function runCli(argv: string[]): Promise<number> {
   try {
     assertNodeVersion()
@@ -177,37 +208,23 @@ export async function runCli(argv: string[]): Promise<number> {
     return EXIT_USAGE
   }
 
+  // 单命令组可省略 action(2026-12-04 裁决):spec 命令面的 scan/import/resume 组只有一个子命令,
+  // 调用串就是 `scan --project <路径> --agent <id>`(第二令牌是 flag,不是 action)。守卫三条件缺一不可:
+  // 组已登记、argv[1] 以 '-' 开头、组内恰有一个注册命令;任一不满足就落回两级分发
+  // (registry 查不到 '组 --xxx' 照样 USAGE)。argv[1] 缺失仍走上面的「缺少动作」,T1 守卫不破
+  if (action.startsWith('-')) {
+    const groupCommands = [...registry.values()].filter((entry) => entry.group === group)
+    const sole = groupCommands[0]
+    if (groupCommands.length === 1 && sole !== undefined) {
+      return await runCommand(sole, [action, ...rest])
+    }
+  }
+
   const command = registry.get(commandKey(group, action))
   if (command === undefined) {
     writeFailure('USAGE', `未知子命令:${group} ${action}`, `argv: ${argv.join(' ')}`)
     return EXIT_USAGE
   }
 
-  try {
-    const result = await command.run(rest)
-
-    // 封套识别的边界:成功封套必须 ok:true 且带 data 字段,失败封套必须 ok:false 且 error 是对象。
-    // 其余形状(普通数据恰好带 ok 字段)一律当普通数据,否则会吞数据、或把数据当成失败
-    if (isRecord(result) && result.ok === false && isRecord(result.error)) {
-      const error = result.error
-      const code = isErrorCode(error.code) ? error.code : 'STORE_IO'
-      writeFailure(
-        code,
-        typeof error.message === 'string' ? error.message : '处理函数返回了失败的封套',
-        typeof error.detail === 'string' ? error.detail : undefined
-      )
-      // 退出码与抛出同类码的错一致:用法类退 2,运行失败退 1
-      return exitCodeForCode(code)
-    }
-
-    if (isRecord(result) && result.ok === true && Object.hasOwn(result, 'data')) {
-      writeSuccess(result.data)
-      return EXIT_OK
-    }
-
-    writeSuccess(result)
-    return EXIT_OK
-  } catch (error) {
-    return failWith(error, 'STORE_IO', EXIT_FAIL)
-  }
+  return await runCommand(command, rest)
 }

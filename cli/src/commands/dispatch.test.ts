@@ -435,3 +435,47 @@ describe('parseCommandArgs 的 strict 三态', () => {
     expect(failure.error.message).toContain('--id')
   })
 })
+
+describe('单命令组省略 action(2026-12-04 裁决守卫)', () => {
+  // 期望值来源:spec 命令面 `scan --project --agent`(无 action 令牌)+ 2026-12-04 裁决:
+  // 组内恰一个命令且 argv[1] 以 '-' 开头 → 该唯一命令直接派发;其余情况两级分发原语义不破
+  it('唯一命令组 + flag 令牌 → 派发,argv[1] 起原样作 args;组内出现第二条命令后同串退 USAGE', async () => {
+    defineCommand({
+      group: 'scan',
+      action: 'list',
+      about: '守卫探针(仅测试用)',
+      run: async (args) => ({ got: args })
+    })
+
+    const captured = captureStreams()
+    await expect(runCli(['scan', '--project', 'D:/x', '--agent', 'claude'])).resolves.toBe(0)
+    expect(captured.stdout).toBe(
+      '{"ok":true,"data":{"got":["--project","D:/x","--agent","claude"]}}\n'
+    )
+
+    // 反向断言:argv[1] 是裸词(bogus,不以 '-' 开头)→ 不进窄规则,落两级分发查无 'scan bogus'
+    // → USAGE 退 2、stdout 空(评审 Minor M1;若窄规则丢掉 startsWith('-') 条件,bogus 会被当 args
+    // 直接派发给唯一命令,这里就会拿到退出码 0 而转红)
+    const bogus = captureStreams()
+    await expect(runCli(['scan', 'bogus'])).resolves.toBe(2)
+    expect(bogus.stdout).toBe('')
+    expect(parseFailure(bogus.stderr).error.code).toBe('USAGE')
+
+    // 同组再注册一条后,「组内恰有一个」守卫不成立 → 落回两级分发,查不到 'scan --project' → USAGE 退 2
+    defineCommand({
+      group: 'scan',
+      action: 'prune',
+      about: '守卫探针第二条(仅测试用)',
+      run: async () => ({})
+    })
+    const second = captureStreams()
+    await expect(runCli(['scan', '--project', 'D:/x'])).resolves.toBe(2)
+    expect(second.stdout).toBe('')
+    expect(parseFailure(second.stderr).error.code).toBe('USAGE')
+
+    // argv[1] 缺失(无 action 也无 flag)仍是「缺少动作」,与 T1 既有守卫同语义
+    const third = captureStreams()
+    await expect(runCli(['scan'])).resolves.toBe(2)
+    expect(parseFailure(third.stderr).error.message).toContain('缺少动作')
+  })
+})

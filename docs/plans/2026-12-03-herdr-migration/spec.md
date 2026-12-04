@@ -212,7 +212,11 @@ project  list → {projects}      add|rename|set-space → {project}     remove 
 session  list → {sessions}      get|create|rename → {session}        remove → {sessionId}
 record   claim|bind-terminal|set-external|set-state|set-project|set-agent|touch → {session}
 settings get|set → {settings}
+scan     → {candidates}           # 只读;--project 是项目目录绝对路径,不是项目 id
+import   → {imported, skipped}    # --project 是 store 里的项目 id,与 scan 不同
+resume   → {program, args, unsupportedResume}
 ```
+单命令组(`scan` / `import` / `resume`)允许省略 action 令牌:`scan --project <path> --agent <id>` 直接派发该组唯一命令;组内注册了第二条命令后省略 action 退 2。多命令组仍必须写 action。
 flag 名与命令面一致；`project set-space --space ""` 表示清空指针。
 
 **CLI 侧 agent 定义**:
