@@ -21,7 +21,8 @@
 2. 连续两次采样一致才提交 diff;与 CLI 里的记录对照,产出四类动作:新建、复用、标已退出、改归属。
 3. 动作一律换算成 `soloport-cli` 命令与参数,一次一条,按序 `exec`,失败只影响该条并在界面提示。
 4. 侧栏渲染只读 CLI 返回的快照(`session list`)+ 观测器的活终端表;点击行才做续接/聚焦。
-5. 面板(Files/Changes)按 `location()` 取聚焦 pane 的 cwd,自行 `exec git`,与记录无关。
+5. 续接成功后按「mtime ≥ 启动时间 + 未被其他记录认领」从 `scan` 候选里挑出新对话文件,写回该记录的 `externalSessionId`。
+6. 面板(Files/Changes)按 `location()` 取聚焦 pane 的 cwd,自行 `exec git`,与记录无关。
 
 **从哪出 / 什么时候算结束**
 
@@ -109,7 +110,8 @@ flowchart LR
 | `agents.agentById` | 按 id 或别名取插件 | 导入、续接 | agent 插件(T3) | 是 | 否 |
 | `agents.resolveAgentHome` | 扫描用的 agent home | 导入 | agent 插件(T3) | 是 | 否 |
 | `agents.matchProjectDir` | 候选 cwd 是否就是项目目录 | 导入 | agent 插件(T3) | 是 | 否 |
-| `agents.<id>.scan` | 某 agent 在某目录下的会话候选 | 导入 | agent 插件(T3) | 是 | 否 |
+| `agents.<id>.scan` | 某 agent 在某目录下的会话候选 | 导入、续接回填 | agent 插件(T3) | 是 | 否 |
+| `agents.scanCandidates` | 命令层一次性扫描,按 id 取插件 | `scan` 命令、T11 回填 | agent 插件(T3) | 是 | 否 |
 | `agents.<id>.resumeArgv` | 由 external id 出参数 | 续接 | agent 插件(T3、T5) | 是 | 否 |
 | `import.runImport` | 全量导入 + 去重,返回条数 | 导入命令 | 导入(T4) | 是 | 否 |
 | `import.dedupeKey` | 去重键构造 | 导入、端到端 | 导入(T4) | 是 | 否 |
@@ -140,6 +142,7 @@ session  list [--project] | get --id | create --project [--agent] [--worktree <p
          | rename --id --title | remove --id
 record   claim --id --terminal | bind-terminal --id --terminal | set-external --id --external [--title]
          | set-state --id live|exited | set-project --id --project | set-agent --id --agent | touch --id
+scan     --project --agent          # 只读:出候选数组,供续接后回填挑选
 import   --project --agent
 resume   --agent [--external] [--command]
 worktree create --project --name [--base] | remove --project --name [--force]
@@ -222,6 +225,7 @@ interface LiveTab {
   app: string | null; programKey: string; programName: string
   status: 'working' | 'blocked' | 'done' | 'idle' | null
   claimedSessionId?: string      // 读 terminals()[].labels["soloport.session"]
+  // 身份判定(逐 tab,取第一个 pane):app 非空 → agent = app;否则 program.agent 为真 → agent = programKey;其余记 shell
 }
 type TabAction =
   | { kind: 'create'; tab: LiveTab }
@@ -270,7 +274,7 @@ type TabAction =
 
 理由:记录文件是并发读写的数据结构,导入是「去重键 × 孤儿 × 候选目录」的组合,worktree 是「名称 × 分支占用 × 脏改动 × 孤儿目录」的组合,观测器是状态机。四者组合边界都是主要风险;mod 侧则是单向渲染,抽样档够用但被人工层接住。
 
-分布:模块内单测 54 条 / 模块间集成 6 条 / E2E 0 条 / 人工 41 项。
+分布:模块内单测 62 条 / 模块间集成 6 条 / E2E 0 条 / 人工 45 项。
 
 ### 模块内单测 · `store.loadStore` + `store.updateStore`
 
@@ -297,6 +301,7 @@ type TabAction =
 | 删项目 | 项目下有 3 条会话 | 连带删 3 条,返回数量 | T2 |
 | 移会话归属 | 目标项目不存在 | 拒绝,`PROJECT_NOT_FOUND` | T2 |
 | space 指针 | 写回与清空 | 都如实落盘,缺失读作 null | T2 |
+| 写回六态 | `claim` / `set-external` / `set-state` / `set-project` / `set-agent` / `touch` | 各字段如实落盘;未知 id 报 `SESSION_NOT_FOUND` | T2 |
 
 ### 模块内单测 · `agents.<id>.scan` + fixture 回放 + `agents.<id>.resumeArgv`
 
