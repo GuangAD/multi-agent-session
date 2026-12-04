@@ -37,7 +37,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 5 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T4、T5
 
-- [ ] **T4 历史会话导入**
+- [x] **T4 历史会话导入**
       事项:I1
       交付:`import --project --agent` 全量导入并去重,返回 `{imported, skipped}`,孤儿不拦路。
       主测层:模块内单测
@@ -279,3 +279,16 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `scan --project <绝对路径> --agent <id>` 出 `{candidates}`,只读、不碰 store;T11 回填直接消费
     2. 五家插件清单在 `cli/src/agents/plugins/index.ts`,顺序 claude/codex/antigravity/pi/kimi;`agentById` 支持 kimi 别名 `kimi-code`
     3. 环境变量 `SOLOPORT_AGENT_HOME` 可把 agent home 指到临时目录,fixture 已逐字复制进 `cli/src/agents/plugins/*/__fixtures__/`;旧 `src/` 零改动
+- 变更登记(T4 中) | T4 契约写「在 `store.updateStore` 的 mutate 内调用 runImport」,但 `runImport` 是 async、T2 的 mutate 必须同步(锁内重读 → 同步改 → await save),机械照做会在微任务里追加会话而落盘文件不含它们,命令却报成功条数。裁决:命令层手动 `acquireLock → loadStore → await runImport → await saveStore → finally release`,使用 T2 既有 seam、不改 T2 文件;代价是扫描期间持锁,大历史可能让其他写者在 5s 上限内等锁超时,本期接受。属 spec 落点,不回门 1
+- T4 历史会话导入 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 25% → 47%(任务后读数)
+  - 测试层:模块内单测契约 7/7 绿(首次/重复导入、cwd 四形状、孤儿、同 agent 同 id 不同目录、不同 agent 同 id、无扫描器)+ 裁决守卫 1 条(命令层落盘真有导入记录)+ 评审守卫 2 条(kimi/kimi-code 别名往返、标题与 activityAt 缺省)| 模块间集成 无(T7 承接)| E2E 无
+  - 根工程:typecheck/build exit 0;`pnpm test` 417/420、`pnpm lint` 20 error 均与 T1~T3 相同(冻结的旧实现与沙箱 ConPTY 限制),CLI 全量 67 passed
+  - 基线:2ea3f66a
+  - 评审:reviewer(独立)——Important 1 条:命令层传别名原串污染 agentId 与去重键,已改为传 `agent.id` 并加 kimi/kimi-code 往返守卫;Minor M1 导入态从 `live` 改 `exited`(spec「会话结束标 exited」+ brief 第 5 节第 36 条),M2 补标题兜底与 activityAt 缺省用例;三项均做反向验证,范围复审判「闭合」
+  - 裁决:契约写「在 `updateStore` 的 mutate 内调用 runImport」与 T2「mutate 必须同步」冲突,命令层手动 `acquireLock → loadStore → await runImport → saveStore → finally release`,不改 T2 seam;代价是扫描期间持锁,大历史可能让其他写者 5s 等锁超时,本期接受;坏项目 + 未知 agent 组合按 `PROJECT_NOT_FOUND` 优先(只影响错误呈现,不影响数据)
+  - 变更登记:本文件已登记 T4 进行中的 async mutate 裁决,本次为正式落账;四层文档其余部分未改
+  - 结论:
+    1. `import --project <项目id> --agent <id>` 出 `{imported, skipped}`;别名必须先经 `agentById` 解析成 `agent.id` 再入库,否则去重键按拼写分叉
+    2. 导入记录 `origin:'imported'` / `state:'exited'`;无 externalTitle 时 title 取 agent.name,无 activityAt 时字段整个缺省
+    3. 导入是唯一会跨扫描持锁的写命令;T7 的并发用例若暴露 5s 等锁超时,优先把扫描挪到锁外而不是放宽去重语义
