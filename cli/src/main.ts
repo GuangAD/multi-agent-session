@@ -9,6 +9,7 @@ import './commands/import.js'
 import './commands/resume.js'
 import './commands/session.js'
 import './commands/settings.js'
+import './commands/worktree.js'
 import { runCli } from './commands/index.js'
 
 process.exitCode = await runCli(process.argv.slice(2))

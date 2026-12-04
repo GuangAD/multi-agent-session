@@ -51,7 +51,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 7 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T7、T11
 
-- [ ] **T6 worktree 建删列**
+- [x] **T6 worktree 建删列**
       事项:I1
       交付:`worktree create/remove/list/is-root` 四命令可用;脏改动先拒、强删才删、孤儿目录只清项目内、空父目录回收。
       主测层:模块内单测
@@ -304,3 +304,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `resume --agent <id> [--external <id>] [--command <cmd>]` 出 `{program, args, unsupportedResume}`,别名经 `agentById` 归一后取 `agent.id`
     2. 未知 agent 有 `--command` 时原样返回 program + `unsupportedResume:true`;无 command 抛 `AGENT_UNKNOWN`;五家 `resumeArgv` 与旧插件逐字一致
     3. 单命令组省略 action 已可用;具名 action 为 `build`,`--help` 会显示它
+- T6 worktree 建删列 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 27% → 49%(任务后读数)
+  - 测试层:模块内单测契约 10/10 绿(纯函数 6 / 服务 4,真实 git 临时仓库 + 注入 runner)| 评审守卫 1 条(重试耗尽)| 模块间集成 无(T7 承接)| E2E 无
+  - 根工程:typecheck/build exit 0;根 test/lint 与 T1~T5 同(ConPTY 沙箱限制 + 冻结 src 的既有 error);CLI 全量 86 passed
+  - 基线:97cdd0b2
+  - 评审:reviewer(独立)——Important 1 条:非仓库根 `is-root false` 无自动化覆盖,已折进 create 用例的正反断言;Minor M1 空父目录半边、M2 `--force` 只收裸 flag 注释、M3 重试耗尽侧均补守卫;四项做反向验证,范围复审判「闭合」。挂起 M4(exclude 条目写在 add 之前,失败留一条无害幂等条目)、M5(git-runner 把信号杀死/maxBuffer 超限归一为 GIT_MISSING,仅诊断措辞);P2 `--force=true` 无自动化断言,后续可补
+  - 裁决:命令注册按既有机制落 `main.ts` 一行(`commands/index.ts` 零改动);孤儿清理 `{dirExists:true,registered:false}→prune` 按契约规格钉死(与旧实现有意不同);`list` 只出 `.worktree/` 管辖内条目;create 前置仓库根闸门防半成品(brief 第 8 节授权项 5);真实文件锁只能注入模拟(有界重试 1.2s + 孤儿判定已钉调用序列)
+  - 变更登记:仅本文件新增 T6 完成块;四层文档其余部分未改
+  - 结论:
+    1. `worktree create|remove|list|is-root` 四 action 必填,组有多命令不会走省略 action 规则; `--project` 是 store 项目 id
+    2. 删除安全链:name 白名单 → `<项目>/.worktree/` 前缀守卫 → 只删目标目录 → `rmdir` 空父目录(失败忽略);孤儿只清项目内路径
+    3. git 一律 `execFile('git', args)`,stdout/stderr 同收;脏改动无 force 退 `WORKTREE_DIRTY` 并透 git 原文,强删后分支保留
