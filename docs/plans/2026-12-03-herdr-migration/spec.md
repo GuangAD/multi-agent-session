@@ -206,6 +206,15 @@ interface Store {
 
 错误码固定集合(前缀按组):`USAGE`、`NODE_TOO_OLD`、`STORE_CORRUPT`、`STORE_LOCKED`、`STORE_IO`、`PROJECT_NOT_FOUND`、`PROJECT_EXISTS`、`SESSION_NOT_FOUND`、`AGENT_UNKNOWN`、`AGENT_NO_SCAN`、`IMPORT_FAILED`、`WORKTREE_NAME_INVALID`、`WORKTREE_EXISTS`、`WORKTREE_BRANCH_TAKEN`、`WORKTREE_DIRTY`、`WORKTREE_GIT`、`WORKTREE_PATH_OUTSIDE`、`GIT_MISSING`。
 
+**命令出参**(封套 `data` 的键;由各任务在落地时把本组补进此表,消费方以本表为准):
+```
+project  list → {projects}      add|rename|set-space → {project}     remove → {projectId, sessionIds}
+session  list → {sessions}      get|create|rename → {session}        remove → {sessionId}
+record   claim|bind-terminal|set-external|set-state|set-project|set-agent|touch → {session}
+settings get|set → {settings}
+```
+flag 名与命令面一致；`project set-space --space ""` 表示清空指针。
+
 **CLI 侧 agent 定义**:
 
 ```ts

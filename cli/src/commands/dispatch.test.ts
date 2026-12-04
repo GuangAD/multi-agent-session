@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fail, ok } from '../output.js'
-import { assertNodeVersion, defineCommand, runCli } from './index.js'
+import { assertNodeVersion, defineCommand, parseCommandArgs, requireFlag, runCli } from './index.js'
 
 interface CapturedStreams {
   stdout: string
@@ -29,6 +29,17 @@ interface FailureEnvelope {
 function parseFailure(stderr: string): FailureEnvelope {
   return JSON.parse(stderr) as FailureEnvelope
 }
+
+// 参数外壳探针:只走 parseCommandArgs + requireFlag,不碰记录文件
+defineCommand({
+  group: 'record',
+  action: 'flag-probe',
+  about: '参数外壳探针(仅测试用)',
+  run: async (args) => {
+    const values = parseCommandArgs(args, ['id'])
+    return { id: requireFlag(values, 'id') }
+  }
+})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -389,5 +400,38 @@ describe('Node 版本自检', () => {
     expect(failure.error.code).toBe('NODE_TOO_OLD')
     expect(failure.error.message).toContain('22')
     expect(process.versions.node).not.toBe('20.11.0')
+  })
+})
+
+describe('parseCommandArgs 的 strict 三态', () => {
+  it('未知 flag:USAGE,退出码 2,message 指出该 flag', async () => {
+    const captured = captureStreams()
+    await expect(runCli(['record', 'flag-probe', '--id', 'x', '--nope', 'y'])).resolves.toBe(2)
+
+    // 期望值来源:T2 完成标准 2(坏参数 USAGE 退 2)+ 评审 Minor 10 的 strict 三态
+    expect(captured.stdout).toBe('')
+    const failure = parseFailure(captured.stderr)
+    expect(failure.error.code).toBe('USAGE')
+    expect(failure.error.message).toContain('--nope')
+  })
+
+  it('多余位置参数:USAGE,退出码 2,message 指出该参数', async () => {
+    const captured = captureStreams()
+    await expect(runCli(['record', 'flag-probe', '--id', 'x', 'extra'])).resolves.toBe(2)
+
+    expect(captured.stdout).toBe('')
+    const failure = parseFailure(captured.stderr)
+    expect(failure.error.code).toBe('USAGE')
+    expect(failure.error.message).toContain('extra')
+  })
+
+  it('缺必填 flag:USAGE,退出码 2,message 指出缺哪个 flag', async () => {
+    const captured = captureStreams()
+    await expect(runCli(['record', 'flag-probe'])).resolves.toBe(2)
+
+    expect(captured.stdout).toBe('')
+    const failure = parseFailure(captured.stderr)
+    expect(failure.error.code).toBe('USAGE')
+    expect(failure.error.message).toContain('--id')
   })
 })

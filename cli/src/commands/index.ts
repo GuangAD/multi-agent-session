@@ -1,6 +1,9 @@
 // 命令注册表与分发:argv 两级解析(组 + 动作)→ 查表 → 调用 → 包成封套。
 // 注册表是 --help 里子命令说明的唯一来源:defineCommand 收一个子命令,runCli 消费它。
 
+import { parseArgs } from 'node:util'
+import type { ParseArgsOptionsConfig } from 'node:util'
+
 import {
   EXIT_FAIL,
   EXIT_OK,
@@ -43,6 +46,48 @@ export function defineCommand(spec: CommandSpec): void {
     throw new Error(`重复注册命令:${key}`)
   }
   registry.set(key, spec)
+}
+
+// 各命令用 node:util 的 parseArgs 自己声明 options;这里只做外壳:用法错误归一成 USAGE,
+// 必填项缺失也在这一层拦,免得每个命令重复拼错误载体
+export type CommandFlagValues = Record<string, string | boolean | undefined>
+
+export function usageError(message: string, detail?: string): Error {
+  const carrier: { code: ErrorCode; exitCode: number; detail?: string } = {
+    code: 'USAGE',
+    exitCode: EXIT_USAGE
+  }
+  if (detail !== undefined) {
+    carrier.detail = detail
+  }
+  return Object.assign(new Error(message), carrier)
+}
+
+export function parseCommandArgs(args: string[], flags: readonly string[]): CommandFlagValues {
+  const options: ParseArgsOptionsConfig = {}
+  for (const flag of flags) {
+    options[flag] = { type: 'string' }
+  }
+  try {
+    const { values } = parseArgs({
+      args: [...args],
+      options,
+      strict: true,
+      allowPositionals: false
+    })
+    return values as CommandFlagValues
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw usageError(`参数不合法:${detail}`, detail)
+  }
+}
+
+export function requireFlag(values: CommandFlagValues, name: string): string {
+  const value = values[name]
+  if (typeof value !== 'string' || value === '') {
+    throw usageError(`缺少 --${name}`)
+  }
+  return value
 }
 
 // runCli 最前面调用;version 缺省读 process.versions.node,测试传假版本号

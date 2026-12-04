@@ -23,7 +23,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 7 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T2、T3、T4、T5、T6、T7
 
-- [ ] **T2 记录存储与记录操作**
+- [x] **T2 记录存储与记录操作**
       事项:I1
       交付:`project *`、`session *`、`record *` 三组可用;并发写不丢更新;坏文件留档后从空库重建。
       主测层:模块内单测
@@ -254,3 +254,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. T2~T6 注册命令:各自模块顶部 `import { defineCommand } from '../commands/index.js'` 调用一次,再由 `commands/index.ts` 副作用 import 拉进来,否则 build 后注册表为空;`group` 必须命中 `usage.ts` 的八组,否则 `defineCommand` 直接抛错
     2. 处理函数返回值即 `data`;要指定错误码/退出码/原文就 `throw Object.assign(new Error('给人看的一句话'), { code, exitCode: 1|2, detail })`,`runCli` 原样出封套;不带 `code` 的异常归一 `STORE_IO` + 堆栈进 detail
     3. pnpm 一律用 `corepack pnpm`(仓库 pin 10.17.1,PATH 上是 9.4.0);`pnpm-lock.yaml` 除 cli importer 外另有 14 行 `libc:` 元数据是 pnpm 10 重新生成的噪声,已在 commit 信息点名
+- T2 记录存储与记录操作 | 完成 | commit 待回填
+  - 实现者:subagent(worker,原模型限流后由 magpie/zhipu/glm-5.3-flash 收尾)| 上下文 26% → 39%(任务后读数)
+  - 测试层:模块内单测 23/23 绿(`load` 6 / `lock` 4 / `records` 6 / `commands/record` 7)| 评审守卫 8 条绿(原子写、mutate 抛错、读者持句柄 rename、僵尸锁 TOCTOU、stray flag、strict 三态×3)| 模块间集成 无(T7 承接)| E2E 无
+  - 根工程:typecheck/build exit 0;`pnpm test` 417/420(与 T1 相同的 3 条 ConPTY 台架用例因沙箱账户 `tasklist` 拒绝访问失败);`pnpm lint` 20 error 全在冻结的 `src/` 旧实现,`cli/` 零告警
+  - 基线:c5feeb29
+  - 评审:reviewer(独立)——Important 3 条:I1 Windows rename 撞读者句柄丢改动已修(2s 有界重试 + 守卫),I2 出参形状写进 spec 与 T2 契约,I3 原子写/mutate 抛错两条守卫已补并做反向验证;Minor 收 3 条(僵尸锁抢占式改名、`--branch/--base` 必须配 `--worktree`、strict 三态),范围复审判「闭合」。挂起 Minor 7 条:pid 存而未用/15s 阈值误杀挂起活锁(契约常量所限,已在 `lock.ts` 注释写明)、BOM/空文件当损坏留档、quarantine 不持锁可吞新文件、`addProject` 不归一化库内旧路径、`--space ""` 守卫用 `hasOwn` 钉实现、锁用例用常量反推期望且两子进程未必真重叠、`set-external --title ""` 未定义
+  - 裁决:命令注册点从 `commands/index.ts` 移到 `cli/src/main.ts`(前者 ESM 循环依赖 TDZ,且会让 T1 的 `dispatch.test.ts` 撞重复注册),T3~T6 各在 `main.ts` 补一行副作用 import;测试过滤器 `pnpm -C cli test -- x` 在 pnpm 10.17.1 下 `--` 原样传给 vitest 使过滤失效,已把 T1~T7/T19/T20 契约里的命令统一改为 `pnpm -C cli test x`;项目侧 5 个内存函数落进 `store/records.ts`(测试 #15 seam 要求);评审提议的 10×20ms rename 预算改为 2s(实测读者句柄 1.2s,10×20ms 不够)
+  - 变更登记:改过 spec.md(新增「命令出参」表)、tasks/T1/T2/T3/T4/T5/T6/T7/T19/T20.md(测试过滤器),T2 契约补出参形状与 flag 名;brief.md 未改
+  - 结论:
+    1. T3~T6 注册命令在 `cli/src/main.ts` 补副作用 import;参数解析用 `commands/index.ts` 的 `parseCommandArgs(args, flags[])` + `requireFlag`,`--force` 这类布尔 flag 要自己 `parseArgs`
+    2. 所有写命令经 `updateStore(storePaths(), store => …)`,mutate 必须同步且不得嵌套调用;失败原文件不动、锁在 finally 释放
+    3. Windows rename 对读者打开的目标会 EPERM,已在 `saveStore` 内置 2s/20ms 有界重试;下游不要绕过 `saveStore` 直接 rename
