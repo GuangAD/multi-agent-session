@@ -1,6 +1,6 @@
 # herdr 迁移 · 技术规格
 
-> 输入:`brief.md` 第 4 节约束、第 5 节 84 条决策(其中 `[我]` 14 条不可推翻)、第 7 节验收(16 + 19 + 8)、第 9 节标「留给 spec」的 4 项。
+> 输入:`brief.md` 第 4 节约束、第 5 节 88 条决策(其中 `[我]` 14 条不可推翻)、第 7 节验收(16 + 19 + 10)、第 9 节标「留给 spec」的 4 项。
 > 上游事实来源:`herdr-migration-research.md`、本机 `~/.config/herdr-app/herdr.d.ts`(560 行)、`gpui-kit.d.ts`、`AGENTS.md`(1511 行)、出厂 mods 源码。
 
 ## 整体实现
@@ -21,7 +21,7 @@
 2. 连续两次采样一致才提交 diff;与 CLI 里的记录对照,产出四类动作:新建、复用、标已退出、改归属。
 3. 动作一律换算成 `soloport-cli` 命令与参数,一次一条,按序 `exec`,失败只影响该条并在界面提示。
 4. 侧栏渲染只读 CLI 返回的快照(`session list`)+ 观测器的活终端表;点击行才做续接/聚焦。
-5. 续接成功后按「mtime ≥ 启动时间 + 未被其他记录认领」从 `scan` 候选里挑出新对话文件,写回该记录的 `externalSessionId`。
+5. 续接成功后挑文件:按「mtime ≥ 启动时间 + 该文件未被导入或认领过」选候选,把 id 写回记录;写回不因 id 已存在于别的记录而拒绝(同一对话的两个运行实例允许并存)。
 6. 面板(Files/Changes)按 `location()` 取聚焦 pane 的 cwd,自行 `exec git`,与记录无关。
 
 **从哪出 / 什么时候算结束**
@@ -44,7 +44,7 @@ flowchart LR
   subgraph core[herdr-core 0.1.23]
     Term[terminals / panes / labels]
   end
-  CLI[soloport-cli exe]
+  CLI[soloport-cli: 机器上的 node]
   Store[(store.json)]
   AgentStore[(agent 自己的目录)]
   Git[(git 仓库)]
@@ -95,7 +95,8 @@ flowchart LR
 | 标题栏 | `home/mods/soloport-chrome/` | 自绘窗口按钮 + 关闭提示 |
 | 通知呈现 | `home/mods/soloport-toast/` | 转交系统通知,失败回退窗口内 |
 | 随包配置 | `home/{settings,shared,keys,programs}.json`、`home/layouts/soloport.json`、`home/themes/*.json` | 产品默认值 |
-| 分发组装 | `scripts/dist.mjs`、`Soloport.cmd` | 拷贝二进制、打包 CLI、写快捷方式 |
+| 分发组装 | `scripts/dist.mjs`、`Soloport.cmd` | 拷二进制与 CLI 的 JS 产物、写启动器与快捷方式 |
+| 安装器 | `installer/soloport.nsi`、`scripts/make-installer.mjs` | NSIS 脚本与构建入口:当前用户安装、快捷方式、卸载询问 |
 
 ## 模块契约
 
@@ -132,9 +133,10 @@ flowchart LR
 | `controller.forwardNewSession` | `Ctrl+N` → `setShared("projects.newSession")` | 侧栏 | 命令接收器(T17) | 是 | 否 |
 | `toast.deliver` | 通知 → 系统通知 → 失败回退 | herdr `notify` | 通知呈现(T18) | 是 | 否 |
 | `homeConfig.validateHome` | 校验一整个 home(含布局引用) | 构建与冒烟 | 随包配置(T19、T20) | 是 | 否 |
-| `dist.packCli` / `dist.assemble` | SEA 打包与分发包组装 | 发行 | 分发脚本(T21) | 是 | 否 |
+| `dist.assemble` | 组装分发包(二进制 + CLI JS + home + 启动器) | 发行 | 分发脚本(T21) | 是 | 否 |
+| `dist.makeInstaller` | 用 NSIS 把产物打成 Setup.exe | 发行 | 安装器脚本(T21) | 是 | 否 |
 
-**命令面**(七组,第七组 `settings` 是 spec 期补的,已在 `plan.md` 变更登记):
+**命令面**(八组,与 brief 第 5 节第 16、17 条一致):
 
 ```
 project  list | add --path | remove --id | rename --id --name | set-space --id --space <id|"">
@@ -226,6 +228,7 @@ interface LiveTab {
   status: 'working' | 'blocked' | 'done' | 'idle' | null
   claimedSessionId?: string      // 读 terminals()[].labels["soloport.session"]
   // 身份判定(逐 tab,取第一个 pane):app 非空 → agent = app;否则 program.agent 为真 → agent = programKey;其余记 shell
+  // 标题权威:记录 titleNamed 为真 → 显示记录 title;否则显示该 tab 的活 agent 标题;两者都无时退回记录 title
 }
 type TabAction =
   | { kind: 'create'; tab: LiveTab }
@@ -257,12 +260,15 @@ type TabAction =
 ## 技术选型与约束
 
 - **CLI 运行期零第三方依赖**:`node:fs`、`node:path`、`node:os`、`node:crypto`、`node:child_process`、`node:util`(仅 `parseArgs`)。不引 `simple-git`,git 一律 `execFile("git", args)` 并同时收 stdout/stderr。
-- **打包**:`node --experimental-sea-config` + `postject` 注入为 `soloport-cli.exe`;`postject` 是构建期 devDependency。Node 版本随构建机锁定。
-- **工作区**:`cli/` 作为 pnpm workspace 成员(根加 `pnpm-workspace.yaml`),单锁文件;根 vitest 的 `include` 不含 `cli/`,CLI 自带 vitest 配置。
+- **CLI 运行时**:不打包 Node。产物是 `cli/dist/*.js`,由机器上 PATH 里的 `node` 执行;`engines` 声明 `>=22`;启动时自检 `process.versions.node`,低于阈值直接以 `NODE_TOO_OLD` 退出(退出码 2),mod 侧据此给出中文提示。不引入 `postject`,也没有 SEA 步骤。
+- **安装器**:NSIS 脚本经 `makensis`(构建期 devDependency)编出 `Soloport-Setup-<版本>.exe`;安装到 `%LOCALAPPDATA%\Programs\Soloport`(免管理员)、写开始菜单与桌面快捷方式(指向 `Soloport.cmd`)、在「应用和功能」登记卸载项;卸载时先 `MessageBox` 问是否删除 `%APPDATA%\soloport`,默认不删;不写任何用户级环境变量。
+- **工作区**:`cli/` 作为 pnpm workspace 成员(根加 `pnpm-workspace.yaml`),单锁文件;根 vitest 的 `include` 只含 `src/**/*.test.ts`,不需要为 `cli/` 加排除项;CLI 自带 vitest 配置
 - **记录并发**:写命令在文件锁内重读整文件再写;锁文件 `<store>.lock`,内容为 pid + 时间戳;等待上限与僵尸阈值在任务契约里定死常量,失败以 `STORE_LOCKED` 退出。
-- **mod 侧纪律**(来自 `AGENTS.md`,不可违反):不持有 `cx`;`cx.timer` 只在 `init()`;不用 `setTimeout`;不做顶层 `await`;`run()` 无返回值,新建 tab 用唯一名 + 轮询反查;`<mod>.<command>` 只到可见副本;`setWindowTitle` 每次启动重设;`init()` 在 `herdr-app check` 里真跑,写文件前判 `checking()`。
+- **mod 侧纪律**(来自 `AGENTS.md`,不可违反):不持有 `cx`;`cx.timer` 只在 `init()`;不用 `setTimeout`;不做顶层 `await`;`run()` 无返回值,新建 tab 用唯一名 + 轮询反查;`<mod>.<command>` 只到可见副本;`setWindowTitle` 每次启动重设;`init()` 在 `herdr-app check` 里真跑,写文件前判 `checking()`;改 `soloport-*` 之前先 toggle 关闭它的副本(直接删目录会留下关不掉的空 overlay,只能重建同名 stub 再 toggle)。
 - **mod 侧不引依赖**:`import` 仅 `gpui-kit`、`gpui-base`、`herdr` 与自身目录内相对路径;跨 mod 复用只能复制文件(herdr 不支持跨 mod 导入)。
 - **不碰的**:`src/` 的 Electron 实现、`.reference/` 快照、`~/.config/herdr-app` 里的出厂 mod 与 `AGENTS.md`、`herdr.d.ts`。
+- **新建会话只有一条路**:`run("tab.new", { space, folder, argv })`。不得用 `hc run` 起会话——它直接 exec,没有常驻 shell 包装,agent 退出后终端就没了(ADR-0004 的底座被拆掉)。
+- **`HC_SESSION` 命名**:按字节计,上限是 `214 - 用户名长度`(Windows socket 路径 256 字节,扣掉 holder socket 的 16 字节);字符白名单是 `.`、`..`、控制字符与 `/\:*?"<>|` 之外的一切(连中文和空格都放行),所以由我们自己锁成短 ASCII:`soloport`。将来支持多实例时用短哈希(`sp-<6 位>`),不要用中文或长路径名。
 
 ## 测试策略与覆盖标准
 
@@ -274,7 +280,7 @@ type TabAction =
 
 理由:记录文件是并发读写的数据结构,导入是「去重键 × 孤儿 × 候选目录」的组合,worktree 是「名称 × 分支占用 × 脏改动 × 孤儿目录」的组合,观测器是状态机。四者组合边界都是主要风险;mod 侧则是单向渲染,抽样档够用但被人工层接住。
 
-分布:模块内单测 62 条 / 模块间集成 6 条 / E2E 0 条 / 人工 45 项。
+分布:模块内单测 63 条 / 模块间集成 6 条 / E2E 0 条 / 人工 51 项。
 
 ### 模块内单测 · `store.loadStore` + `store.updateStore`
 
@@ -363,6 +369,7 @@ type TabAction =
 | 面板 | markdown/图片预览、drill-down diff、暂存、分支切换 | gpui 渲染 | T13、T14 |
 | 设置与通知 | 主题即时生效、系统通知到达 | 桌面环境 | T16、T18 |
 | 关闭与共存 | 关闭提示、后台保活、两实例隔离 | 需要安装包与窗口 | T22 |
+| 安装与卸载 | 免管理员装完、快捷方式可启动、卸载先问数据、默认保留 | 需要真实安装器与 UAC 行为 | T21、T22 |
 
 ## Review Focus
 
