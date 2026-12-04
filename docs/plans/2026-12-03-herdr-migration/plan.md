@@ -78,7 +78,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       事项:I2
       交付:D4 的项目行/会话行可折叠、显示更多、rail、状态点;点会话聚焦终端。
       主测层:人工测试
-      测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 3 项
+      测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 5 项
       挡谁:T10、T12
 
 - [ ] **T10 新建会话菜单与 space 复用**
@@ -198,7 +198,38 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 
 ## 开发记录
 
-- 开工前接口预检 | 待 T1 开工时填写
+- 开工前接口预检 | 修订后通过(2026-12-04,HEAD 487b03bb;文档改动单独一提交,不改代码)
+  - 生产/消费接口 | T1→T2~T6 | `ok`/`fail` 在 T1 生产清单里,却不在「函数 / 方法」节 → 补进函数节(T2 要用)
+  - 生产/消费接口 | T1→T2~T6 | `--help` 的组数三处不一(完成标准「八组」/ 测试 5「七个组名」/ `CommandSpec.group` 注释七组缺 `scan`)→ 统一为八组
+  - 生产/消费接口 | T1 | `assertNodeVersion()` 直读 `process.versions.node`,用例 7 要假版本 → 签名改 `assertNodeVersion(version?: string)`,用例传参
+  - 生产/消费接口 | spec→T1 | spec 错误码集合缺 `NODE_TOO_OLD`(brief 第 9 节已要求、T1 完成标准 4 要用)→ spec 补
+  - 生产/消费接口 | T3→T4 | T4 的 cwd 匹配靠 `matchProjectDir`,消费清单漏写 → 补
+  - 生产/消费接口 | T3→T11 | spec 契约表有 `agents.scanCandidates`,T3 函数节缺该导出 → 补 `scanCandidates(p)`
+  - 生产/消费接口 | T6 | 生产清单写 `worktreeService` 与 spec 的 `createWorktreeService` 不同名 → 统一
+  - 生产/消费接口 | T8→T9~T12 | `cli.js` 被五个任务消费却无导出名与形状 → 定 `callCli(args, opts?)`,spec 契约表加 `projects.callCli` 行
+  - 生产/消费接口 | T8→T9 | T8 生产写 `observer.pump`/`model.view`,函数节只有 `collectTabs`/`diffTabs`;`view()` 未定义且形状无出处 → 生产改为三行(collectTabs/diffTabs、view、callCli),`view` 的行形状以 T9 的 `ProjectRow`/`SessionRow` 为准
+  - 数据结构 | spec/T8→T9 | 标题权威要靠活 agent 标题,`LiveTab` 无 `title` 字段 → spec 与 T8 都补 `title: string`
+  - 生产/消费接口 | T10 / T11 | 两个 `openSession` 同名不同签名、同在 `mods/projects/` → T10 改名 `openNewSession`,T11 保留 `openSession`
+  - 生产/消费接口 | T10 | 生产清单的 `openAgentMenu` 未进函数节;`addProject` 用 `pickFolder()` 未列消费 → 都补
+  - 生产/消费接口 | T12 | `nextCommand()` 只回命令名(herdr.d.ts + 出厂 `confirm` 的 `run(name, args)` 不回传),`handleCommand(name, args)` 的 args 无来源 → 改为 `handleCommand(name)`,开 confirm 前把参数写进共享键 `projects.pendingCommand`
+  - 生产/消费接口 | T14 | 消费清单写 `preview`,T13 的导出名是 `renderPreview`;生产清单有 `commit`、函数节缺 → 都补
+  - 生产/消费接口 | T15 | 生产清单有 `renderAgents`、函数节缺 → 补
+  - 文件落点 | T8~T12、T16、T17 | 目录名 `home/mods/soloport-projects/` 与 brief 第 5 节第 69、80 条的 `projects`、调研 D4 的 `content.mod: "projects"`、spec 自己的 `projects.*` 契约前缀都不一致 → 按「spec 与 brief 冲突以 brief 为准」统一为 `home/mods/projects/`,confirm 命令名改 `projects.*`(25 处)
+  - 文件落点 | T8 / T9 | T9「修改 main.js」、T17 也改 `main.js`,但没有任何任务创建它 → T8 创建清单补 `main.js`
+  - 文件落点 | T11 | 函数节有 `backfillExternal`、开发步骤 5 建 `backfill.js`,创建清单与生产清单都漏 → 都补
+  - 文件落点 | T20 | 生产 `validateLayoutMods` 在 `cli/src/home-config/validate.ts`,落点却只写布局 JSON → 落点补该文件
+  - 文件落点 | T2 | 第 10 步的 7 条 record 命令用例没有测试文件 → 补 `cli/src/commands/record.test.ts`
+  - 测试命令 | T1 | 含测试基座创建动作(步骤 1~2:package/tsconfig/vitest 配置 + `pnpm -C cli install`),过滤器 `-- dispatch` 可解析
+  - 测试命令 | T2 | `-- load`/`-- lock`/`-- records` 可解析;`-- record` 会连带命中 `records.test.ts` → 改 `-- commands/record`
+  - 测试命令 | T3、T5、T6、T7、T19、T20 | 过滤器(`-- claude`/`-- agents`/`-- scan`、`-- resume`、`-- rules`/`-- service`、`-- e2e`、`-- validate`)与文件名一致,可解析
+  - 测试条数 | T2 | 步骤合计 24 条对不上表 23 条与 `23 passed`(路径解析用例不在表内)→ 步骤 1 合并为 1 条,Expected 改 `1 failed`/`1 passed`/`6 passed`/`23 passed`
+  - 测试条数 | T4 | 表 #1/#2(3 条命中、skipped 3)与开发步骤(5 条、跳过 5)与 spec 覆盖行(5 个同目录→5 入库)三处不一 → 统一到 spec
+  - 测试条数 | T5 | 表 7 行、步骤 1+4+1=6、plan 7 三处不一 → 定 7 条:五家各 1 条 + 未知带/不带 command;已知无 `--external` 与 `resumeArgv` 返回 null 作为既有用例内的附加断言;CLI 层封套用例并入 T7 集成链路
+  - 测试条数 | T19/T20 | 3 + 1 条,与 plan 一致
+  - 测试条数 | T12 / T9 | plan 记 T12 人工 5 项、T9 人工 3 项,契约实为 3 项和 5 项(错位)→ plan 改 T9=5、T12 恢复成 5(补「删除会话确认」「建 worktree」两行);人工合计 51→53,spec 分布同步改
+  - 生产/消费接口 | T6→T12 | spec 说「worktree 目录删会话才清」,T12 却写「由 CLI 在删记录时完成」,而 T2(在 T6 之前)拿不到 worktree 服务、T2 契约也无此行为 → T12 的删会话顺序改为 kill 终端 → `worktree remove` → `session remove`,消费清单补 `worktree remove`,Gap 按 brief 第 5 节第 12 条闭合
+  - 结论 | 预检后 | 单测 63 / 集成 6 / 人工 53;无一项涉及 brief 的方向或验收口径,故不回门 1
+- 变更登记 | 开工前接口预检改过四层文档:spec.md(错误码补 `NODE_TOO_OLD`、`LiveTab.title`、`projects.callCli` 行、模块清单目录名、分布改人工 53)、T1/T2/T3/T4/T5/T6/T8/T9/T10/T11/T12/T14/T15/T16/T17/T20 契约、本文件 T9 与 T12 的测试层数字;brief.md 未改(冲突按「以 brief 为准」处理)
 - 变更登记 | 命令面组数两次变化都已在 brief 落定:spec 期为设置弹窗补了 `settings` 组,门 2 复核又为续接回填补回 `scan` 组;两次都改了 brief 第 5 节第 16、17 条并重过门 1,不是只在计划里登记
 - 变更登记 | 模块契约表的接口名改为与各任务导出逐字一致(`cli.runCli`、`store.loadStore`、`import.runImport`、`resume.buildResume`、`homeConfig.validateHome` 等),原表用模块点号简称,自查第 2 条查出跨文档叫法不一致
 - 变更登记 | 门 2 复核发现调研文档有 8 条未落地,已补:①`scan` 命令回到命令面(调研 T1 原本预留,spec 期误收),T3 交付、T11 消费于续接回填;②`record` 组(claim/bind-terminal/set-external/set-state/set-project/set-agent/touch)落到 T2;③「添加项目」入口落到 T10(`pickFolder` + `project add` + 查重);④`setWindowTitle("Soloport")` 落到 T17;⑤agent 身份三级判定(app > program.agent > shell)写进 spec 数据结构与 T8;⑥续接回填规则(mtime + 未认领 + 资格锁)落到 T11;⑦「agent 退出回 shell、终端保留」进 T8 人工用例;⑧worktree 删除「先停终端」进 T12、Changes「查看文件 / VS Code 带行号」进 T14

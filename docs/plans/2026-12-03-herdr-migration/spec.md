@@ -33,7 +33,7 @@
 ```mermaid
 flowchart LR
   subgraph herdr-app[herdr-app 0.1.20]
-    Projects[soloport-projects]
+    Projects[projects]
     Agents[soloport-agents]
     Panels[soloport-panels]
     Settings[soloport-settings]
@@ -73,7 +73,7 @@ flowchart LR
 - `mods → CLI`:单向。mod 不读 agent 存储、不写记录文件(spec 与 brief 第 5 节第 68 条双重要求)。
 - `mods → herdr API`:单向,只读活数据 + 发命令。
 - `CLI → {记录文件, agent 存储(只读), git(只执行)}`:单向。
-- `soloport-controller → soloport-projects`:经 `setShared` 单向传「要开新建菜单」。
+- `soloport-controller → projects`:经 `setShared` 单向传「要开新建菜单」。
 - `soloport-toast → herdr notify`:单向。
 
 **模块清单**:
@@ -87,7 +87,7 @@ flowchart LR
 | 导入 | `cli/src/import/` | 扫描 → cwd 匹配 → 去重 → 入库 |
 | 续接 | `cli/src/resume/` | 由记录或入参产出程序与参数 |
 | worktree | `cli/src/worktree/` | 名称校验、排除条目、porcelain 解析、建删列、脏检查 |
-| 项目-会话侧栏 | `home/mods/soloport-projects/` | 项目树、会话行、观测器、续接、新建菜单、右键菜单 |
+| 项目-会话侧栏 | `home/mods/projects/` | 项目树、会话行、观测器、续接、新建菜单、右键菜单 |
 | Agents 区 | `home/mods/soloport-agents/` | 程序图标 + 状态点 + 分组 + 折叠 |
 | 面板 | `home/mods/soloport-panels/` | `part=files` 与 `part=changes` 两个部件 |
 | 设置弹窗 | `home/mods/soloport-settings/` | 9 套主题卡 + 产品设置 |
@@ -104,6 +104,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | `cli.runCli` | 进程入口:argv → JSON + 退出码 | 全部 mod | 命令入口(T1) | 是 | 否 |
 | `cli.defineCommand` | 注册一个子命令 | T2~T6 命令组 | 命令入口(T1) | 是 | 是:注册表,重复注册抛错 |
+| `projects.callCli` | mod 侧调 CLI:argv 数组 → `data`、失败时抛带 `code` 的错 | 全部 mod | 侧栏 mod(T8) | 是 | 否 |
 | `store.storePaths` | 记录文件与锁文件的绝对路径 | 全部写命令 | 记录存储(T2) | 是 | 否 |
 | `store.loadStore` | 读文件 → 补默认 → 损坏留档派生空库 | 只读命令 | 记录存储(T2) | 是 | 否 |
 | `store.updateStore` | 加锁读-改-写,失败不改原文件 | 写命令 | 记录存储(T2) | 是 | 是:进程内单例队列 |
@@ -203,7 +204,7 @@ interface Store {
 { "ok": false, "error": { "code": "WORKTREE_DIRTY", "message": "有未提交改动", "detail": "<git 原文>" } }
 ```
 
-错误码固定集合(前缀按组):`USAGE`、`STORE_CORRUPT`、`STORE_LOCKED`、`STORE_IO`、`PROJECT_NOT_FOUND`、`PROJECT_EXISTS`、`SESSION_NOT_FOUND`、`AGENT_UNKNOWN`、`AGENT_NO_SCAN`、`IMPORT_FAILED`、`WORKTREE_NAME_INVALID`、`WORKTREE_EXISTS`、`WORKTREE_BRANCH_TAKEN`、`WORKTREE_DIRTY`、`WORKTREE_GIT`、`WORKTREE_PATH_OUTSIDE`、`GIT_MISSING`。
+错误码固定集合(前缀按组):`USAGE`、`NODE_TOO_OLD`、`STORE_CORRUPT`、`STORE_LOCKED`、`STORE_IO`、`PROJECT_NOT_FOUND`、`PROJECT_EXISTS`、`SESSION_NOT_FOUND`、`AGENT_UNKNOWN`、`AGENT_NO_SCAN`、`IMPORT_FAILED`、`WORKTREE_NAME_INVALID`、`WORKTREE_EXISTS`、`WORKTREE_BRANCH_TAKEN`、`WORKTREE_DIRTY`、`WORKTREE_GIT`、`WORKTREE_PATH_OUTSIDE`、`GIT_MISSING`。
 
 **CLI 侧 agent 定义**:
 
@@ -223,7 +224,7 @@ interface ImportCandidate { externalSessionId: string; externalTitle?: string; f
 
 ```ts
 interface LiveTab {
-  tab: string; terminal: string; cwd: string; branch: string | null
+  tab: string; terminal: string; title: string; cwd: string; branch: string | null
   app: string | null; programKey: string; programName: string
   status: 'working' | 'blocked' | 'done' | 'idle' | null
   claimedSessionId?: string      // 读 terminals()[].labels["soloport.session"]
@@ -280,7 +281,7 @@ type TabAction =
 
 理由:记录文件是并发读写的数据结构,导入是「去重键 × 孤儿 × 候选目录」的组合,worktree 是「名称 × 分支占用 × 脏改动 × 孤儿目录」的组合,观测器是状态机。四者组合边界都是主要风险;mod 侧则是单向渲染,抽样档够用但被人工层接住。
 
-分布:模块内单测 63 条 / 模块间集成 6 条 / E2E 0 条 / 人工 51 项。
+分布:模块内单测 63 条 / 模块间集成 6 条 / E2E 0 条 / 人工 53 项。
 
 ### 模块内单测 · `store.loadStore` + `store.updateStore`
 
