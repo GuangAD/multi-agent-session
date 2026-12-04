@@ -16,7 +16,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 
 **I1 独立 CLI**
 
-- [ ] **T1 CLI 骨架与 JSON 封套**
+- [x] **T1 CLI 骨架与 JSON 封套**
       事项:I1
       交付:`soloport-cli` 能跑,未知命令给用法错误;`--help` 分行列出八组命令;任何成功/失败都按封套输出,退出码 0/1/2。
       主测层:模块内单测
@@ -241,3 +241,16 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - 变更登记 | 第 5、6 轮:调研文档侧只剩 1 条 P3(T19 的 `frame.welcomed` 键名)已补;第 6 轮改的是自查自己的文档——五份任务契约里的 `x.5` 半步编号(T3 / T10 / T11 / T12 / T17)全部改成连续 1..N,并用脚本验证「各契约开发步骤编号连续」;T11 完成标准 2 的措辞与 spec 第 5 步对齐(写回不因 id 已存在而拒绝)
 - 变更登记 | 需求变更(用户新增):发行形态从「绿色目录」改为 Setup 安装器。brief 第 5 节新增第 85~88 条(NSIS + makensis、当前用户安装免管理员、卸载先问数据默认保留、cmd 启动器),第 4 节第 13 条扩为两个构建期依赖,第 7 节 I3 新增第 9、10 条验收,非目标第 8 条补「不做代码签名」;spec 增「安装器」模块与 `dist.makeInstaller`、技术选型补安装器行为;T21 增完成标准 4 与两条人工用例(人工 3→5),T22 人工 2→3;spec 分布人工 47→50。同时修掉 T7/T21 里「往根 package.json 加脚本」与 T1「不改根配置」的冲突:T7 改为不加脚本,T21 只加 devDependency 与两个构建脚本
 - 变更登记 | 需求变更(用户新增):CLI 不再打包 Node 运行时,改为用机器上 PATH 里的 Node ≥ 22。brief 第 5 节第 26 条改写、第 4 节第 4 条降为 Node ≥ 22、第 13 条构建期依赖只剩 NSIS、第 7 节 I3 第 8 条改为「缺失或过低时明确提示」、第 9 节补一条 Node 版本风险;spec 技术选型「打包」改为「CLI 运行时」并删掉 SEA/postject,契约表去掉 `dist.packCli`;T1 增 Node 版本自检(完成标准 4 + `assertNodeVersion` + 用例 7,单测 6→7);T21 改为拷 JS 产物并在无 Node 环境提示,人工用例换掉 SEA 那条;T22 增「没装 Node 的机器」一条(人工 3→4)。分发体积从约 180 MB 降到约 92 MB
+
+- T1 CLI 骨架与 JSON 封套 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 12% → 24%(任务后读数)
+  - 测试层:模块内单测 7/7 绿(契约测试规格 7 行,全在 `cli/src/commands/dispatch.test.ts` 的 seam `cli.runCli`)+ 评审守卫 10 条绿(两轮修复补入,不计入 63)| 模块间集成 无(本任务不涉)| E2E 无
+  - 根工程:typecheck 与 build exit 0;`pnpm test` 417/420,红的 3 条在 `src/main/pty-registry.kill-tree.test.ts`(沙箱账户下 `tasklist` 报「拒绝访问」,既有环境限制,与本次改动无关);`pnpm lint` 的 20 条 error 全在冻结的 `src/` 旧实现,`cli/` 零告警
+  - 基线:9e36c655
+  - 评审:reviewer(独立)——Important 4 条已修(轮次 1/2,复审判「评审闭合」:双封套、`data` 缺省丢失、错误载体不校验、组名不校验);复审另点 4 条 P2(封套误判、`fail` 返回的退出码、无鉴别力的守卫用例、`--help` 词频断言),修复轮 2 全部收掉并各做反向验证;Minor 4 条已收(注释、21.x 边界、stdout 空断言、`--help` 断言写法),挂起 4 条:锁文件 `libc:` 噪声(pnpm 10 生成物,下次 install 重现)、注册表 reset seam(暂不需要,用例用互不相同的 group+action)、`project --help` 退 2(契约未要求分组帮助)、用例 2 硬锁 `STORE_IO`(契约允许 USAGE|STORE_IO 二选一,已按 STORE_IO 定案并在代码注释写明)
+  - 裁决:`--help` 写纯文本 stdout 属 spec「stdout 只写封套」的例外(help 不是命令,已在代码注释落字);`ok`/`fail` 允许作为处理函数返回值,由 `runCli` 识别——成功封套必须带 `data` 字段、失败封套必须带 `error` 对象,其余一律当普通数据;返回的失败封套按 `code` 定退出码(`USAGE`/`NODE_TOO_OLD` → 2,其余 → 1)
+  - 变更登记:改过 `tasks/T1.md`——完成标准 1 收窄为「八组各一行组说明,子命令说明随 T2~T6 注册补齐」,涉及文件去掉 `cli/src/output.test.ts`、加 `cli/tsconfig.build.json`,`开发步骤 3~5` 重写为 3 个红绿循环
+  - 结论:
+    1. T2~T6 注册命令:各自模块顶部 `import { defineCommand } from '../commands/index.js'` 调用一次,再由 `commands/index.ts` 副作用 import 拉进来,否则 build 后注册表为空;`group` 必须命中 `usage.ts` 的八组,否则 `defineCommand` 直接抛错
+    2. 处理函数返回值即 `data`;要指定错误码/退出码/原文就 `throw Object.assign(new Error('给人看的一句话'), { code, exitCode: 1|2, detail })`,`runCli` 原样出封套;不带 `code` 的异常归一 `STORE_IO` + 堆栈进 detail
+    3. pnpm 一律用 `corepack pnpm`(仓库 pin 10.17.1,PATH 上是 9.4.0);`pnpm-lock.yaml` 除 cli importer 外另有 14 行 `libc:` 元数据是 pnpm 10 重新生成的噪声,已在 commit 信息点名
