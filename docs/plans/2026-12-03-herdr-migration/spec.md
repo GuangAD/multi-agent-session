@@ -10,7 +10,7 @@
 **数据怎么进**
 
 - 用户加项目 → mod 调 `pickFolder()` 拿到目录 → `soloport-cli project add --path` 写记录文件。
-- 用户在项目里新建会话 → mod 调 `knownAgents()` 取菜单 → `run("tab.new", {space, folder, argv})` 开终端;记录由观测器随后创建,不在建终端时写。
+- 用户在项目里新建会话 → mod 调 `knownAgents()` 取菜单 → `run("tab.new", {space, folder, argv})` 开终端;新 tab 反查到 terminal 后立刻写一条 shell 记录并绑定(J-014);观测器首次识别到 agent 时 `set-agent` 复用该记录,不新建。
 - 用户在任何终端里手工跑起 agent → 观测器从 `panes()` / `terminals()` 看到 `app` 或 `program.agent` → `soloport-cli record ...` 落记录。
 - 历史会话导入 → mod 调 `soloport-cli import --project --agent`,CLI 自己去读 agent 存储。
 - agent 状态 → agent 自己发的 OSC 7501 → herdr-core → `panes()[].status`,mod 不解析屏幕。
@@ -294,7 +294,7 @@ type TabAction =
 
 理由:记录文件是并发读写的数据结构,导入是「去重键 × 孤儿 × 候选目录」的组合,worktree 是「名称 × 分支占用 × 脏改动 × 孤儿目录」的组合,观测器是状态机。四者组合边界都是主要风险;mod 侧则是单向渲染,抽样档够用但被人工层接住。
 
-分布:模块内单测 63 条 / 模块间集成 6 条 / E2E 0 条 / 人工 53 项。
+分布:模块内单测 63 条 / 模块间集成 6 条 / E2E 0 条 / 人工 54 项。
 
 ### 模块内单测 · `store.loadStore` + `store.updateStore`
 

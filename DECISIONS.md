@@ -80,3 +80,9 @@
 - 状态:有效 · 2026-12-04 · 来源:`docs/plans/2026-12-03-herdr-migration/brief.md` 第 2 节非目标第 7 条、第 5 节第 2 条
 - 判断:herdr 迁移的三件事(I1/I2/I3)落地期间,`src/` 的 Electron 实现不删、不改、不修 bug,只作回退参照;CLI 内的扫描器与夹具是独立副本,允许与旧实现短期并存
 - 波及:迁移期间任何针对旧实现的功能请求一律挂起,登记到迁移完成后再判;两份扫描逻辑分叉的代价在删旧实现时一次收口
+
+## J-014 建终端即建 shell 记录,agent 接管时复用
+
+- 状态:有效 · 2026-12-05 · 来源:用户裁决(T8 评审发现 brief 第 5 节第 34/35 条与第 53 条冲突)
+- 判断:在项目目录新建终端后,先用唯一名反查到新 tab 的 terminal 地址,立刻经 CLI `session create --project <id>` 建一条 `agentId:null`、`state:live` 的 shell 记录,并 `record claim --id --terminal <terminal>` 绑定;观测器首次识别到 agent 时用 `record set-agent` / `set-external` 更新这条记录,不新建。项目外空终端仍按 brief 第 5 节第 38 条不显示。此判断取代 brief 第 5 节第 53 条「全新会话不登记记录,由观测器自然创建」。brief 本轮冻结不改,门 3 收尾时统一修订该条。
+- 波及:T10 新建会话菜单与 T8 观测器的接管分支;I2 第 10/11 条与 I1 第 13 条验收;空终端会占用一条 shell 行,靠项目归属过滤与退出态收口,不引入保留上限。
