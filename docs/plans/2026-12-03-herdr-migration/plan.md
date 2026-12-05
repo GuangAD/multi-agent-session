@@ -366,7 +366,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
-- 暂停点 | 2026-12-05 用户要求暂停(完成 T10 后)。已完成 T1~T10,HEAD 见 `git log`;下一步 T11(续接、聚焦与标签认领),依赖 T8 的 `callCli`/观测器、T5 的 `resume`、T2 的 `record claim|bind-terminal|set-external`、T3 的 `scan --project <绝对路径>`;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
+- 暂停点 | 2026-12-05 首次暂停(完成 T10)。之后完成 T11、T12;当前进度 T1~T12 全部完成,下一步 T13(Files 面板),依赖 T8 的 `callCli`/观测器、T5 的 `resume`、T2 的 `record claim|bind-terminal|set-external`、T3 的 `scan --project <绝对路径>`;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
 - 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接
 - T11 续接、聚焦与标签认领 | 完成 | commit 待回填
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
@@ -379,7 +379,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 活会话判据必须是「`terminalId` 仍在 `terminals()` 且该 tab 的 pane `app` 非空」,否则重启后的干净 shell 会被当成活会话
     2. 认领链固定顺序:反查 tab → `tab.rename {name:""}` 清唯一名 → `hc` 贴 `soloport.session=<id>` → `record claim`;贴标签前必须先查「是否已有别的活终端持有该标签」,否则观测器来回震荡
     3. 回填宁可不写也不写错:候选缺 `activityAt`、早于启动时间、已被别的记录认领、本轮已挑走,任一命中都不写回
-- T12 右键菜单与删除确认 | 完成 | commit 待回填
+- T12 右键菜单与删除确认 | 完成 | commit 4ac7ff54
   - 实现者:subagent(worker)| 上下文 44% → 51%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T11 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 桩自检 77/77(条目表、confirm 接线、删会话顺序、导入、改名、建 worktree 执行链、起点必填、空名拒绝)
   - 基线:9b8bcac5
