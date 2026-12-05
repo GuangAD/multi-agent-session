@@ -1,0 +1,336 @@
+// projects mod 的观测器泵(T8):每 SAMPLE_MS 采样 → 连续两次一致才提交 →
+// 动作队列逐条换算成 soloport-cli 命令经 callCli 执行;「已退出」有 EXIT_GRACE_MS 宽限。
+// 树的渲染在 T9:本文件先把数据源(this.rows = model.view 的产物)与降级状态
+// (this.error 中文提示、this.degraded 只读)立起来,供 T9 侧栏与顶部提示消费。
+//
+// mod 纪律:不持有 cx(每个回调自带);cx.timer 只在 init() 注册;不用 setTimeout;
+// 无顶层 await;run() 恒返回 null;checking() 为真时不启动任何定时器
+// (herdr-app check 会真跑 init(),写文件前判 checking() —— 本任务不写文件,只在 init 门处拦截)。
+
+import { View } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { checking, panes, spaces, terminals } from "herdr";
+import { callCli, cliErrorText } from "./cli.js";
+import { view } from "./model.js";
+import {
+  COMMAND_RETRIES,
+  EXIT_GRACE_MS,
+  SAMPLE_MS,
+  collectTabs,
+  diffTabs,
+  identityOf,
+  matchProject,
+  sessionLiveHolds
+} from "./observer.js";
+
+/** 采样签名:逐 tab 拼字段,用于「连续两次采样一致才提交」的比较。 */
+function sampleKey(sample) {
+  const parts = [];
+  for (const tab of sample.values()) {
+    parts.push(
+      [
+        tab.tab,
+        tab.terminal,
+        tab.title,
+        tab.cwd,
+        tab.branch ?? "",
+        tab.app ?? "",
+        tab.programKey,
+        tab.programName,
+        tab.status ?? "",
+        tab.claimedSessionId ?? ""
+      ].join("\u0001")
+    );
+  }
+  parts.sort();
+  return parts.join("\u0002");
+}
+
+/** 动作去重键:同类同目标的动作在队列里只留一条(载荷随最新采样刷新,次序保持 newProject 先于 create)。 */
+function actionKey(action) {
+  switch (action.kind) {
+    case "create":
+      return `create:${action.tab.tab}`;
+    case "adopt":
+      return `adopt:${action.sessionId}`;
+    case "exit":
+      return `exit:${action.sessionId}`;
+    case "move":
+      return `move:${action.sessionId}:${action.projectId}`;
+    case "newProject":
+      return `newProject:${action.path}`;
+    default:
+      return String(action.kind);
+  }
+}
+
+export default class ProjectsSidebar extends View {
+  init(_props, cx) {
+    this.committed = new Map();   // 上次已提交样本(diffTabs 的 prev);泵保证:消失的 tab 在退出落地前仍留在 prev,保证动作持续出队
+    this.lastRaw = null;          // 上一轮原始样本(连续两次一致才提交)
+    this.queue = new Map();       // 待执行动作,按签名去重
+    this.pendingExit = new Map(); // sessionId → 首次判退时刻(「已退出」宽限期计时)
+    this.records = [];            // CLI 快照:session list 的 {sessions}
+    this.projects = [];           // CLI 快照:project list 的 {projects}
+    this.newProjects = new Map(); // 本轮新建项目 path → project(newProject 成功后供 create 解析归属)
+    this.rows = null;             // model.view 产物(T9 的数据源)
+    this.error = null;            // 最近一条中文错误(侧栏顶部提示由 T9 渲染)
+    this.degraded = false;        // 连续 COMMAND_RETRIES 轮失败后只读:不再写记录,采样与视图继续
+    this.failRounds = 0;
+    this.busy = false;
+    if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
+    cx.timer.every(SAMPLE_MS, (cx) => this.pump(cx));
+  }
+
+  async pump(cx) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const raw = collectTabs(panes(), terminals(), spaces());
+      // 连续两次采样一致才提交(spec 处理策略);不一致只记下样本,下一轮再看
+      if (this.lastRaw !== null && sampleKey(this.lastRaw) !== sampleKey(raw)) {
+        this.lastRaw = raw;
+        return;
+      }
+      this.lastRaw = raw;
+
+      // CLI 快照(读):失败只记错误,本轮不写,下一轮重试;视图退回上次快照
+      let snapshotFailed = false;
+      try {
+        const data = await callCli(["session", "list"]);
+        this.records = Array.isArray(data?.sessions) ? data.sessions : [];
+      } catch (error) {
+        snapshotFailed = true;
+        this.error = cliErrorText(error);
+      }
+      try {
+        const data = await callCli(["project", "list"]);
+        this.projects = Array.isArray(data?.projects) ? data.projects : [];
+      } catch (error) {
+        snapshotFailed = true;
+        this.error = cliErrorText(error);
+      }
+      if (snapshotFailed) {
+        // CLI 不可用(含 Node 缺失/CLI 未构建):保持只读视图,下一轮继续重试解析 CLI 路径(评审裁定)
+        this.rows = view(this.records, this.projects, raw);
+        cx.notify();
+        return;
+      }
+
+      const now = Date.now();
+      const actions = diffTabs({
+        prev: this.committed,
+        next: raw,
+        records: this.records,
+        projects: this.projects,
+        now
+      });
+      this.mergeActions(actions, now);
+      const round = await this.runQueue();
+
+      // 提交样本:消失的 tab 若还有活记录绑定,留在 committed,保证退出动作持续可出队
+      this.committed = this.commitSample(raw);
+
+      if (!this.degraded) {
+        this.failRounds = round.failed ? this.failRounds + 1 : 0;
+        if (this.failRounds >= COMMAND_RETRIES) {
+          this.degraded = true;
+          this.error = `连续 ${COMMAND_RETRIES} 轮写入记录失败,已暂停同步并切换只读;请检查记录存储后重开窗口重试`;
+        }
+      }
+      this.rows = view(this.records, this.projects, raw);
+      cx.notify();
+    } catch (error) {
+      this.error = `观测器本轮采样失败:${(error && error.message) || String(error)}`;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 动作入队(去重、刷新载荷)与「已退出」宽限计时;条件恢复的会话撤销计时与排队动作。 */
+  mergeActions(actions, now) {
+    const exiting = new Set();
+    for (const action of actions) {
+      this.queue.set(actionKey(action), action); // Map 同键覆盖:保持原插入序,载荷取最新
+      if (action.kind === "exit") exiting.add(action.sessionId);
+    }
+    // 撤销(不变量):宽限期内同一终端回到该记录的 agent 身份(或记录已不再是 live)→ 丢弃计时与动作
+    for (const sessionId of [...this.pendingExit.keys()]) {
+      const record = this.records.find((r) => r && r.id === sessionId);
+      const revoked =
+        !record ||
+        record.state !== "live" ||
+        sessionLiveHolds(this.lastRaw instanceof Map ? this.lastRaw : new Map(), record);
+      if (revoked && !exiting.has(sessionId)) {
+        this.pendingExit.delete(sessionId);
+        this.queue.delete(`exit:${sessionId}`);
+      }
+    }
+    for (const sessionId of exiting) {
+      if (!this.pendingExit.has(sessionId)) this.pendingExit.set(sessionId, now);
+    }
+  }
+
+  /**
+   * 已提交样本:本次样本 + 需要留住的旧 tab。
+   * 留住规则:旧 committed 里有、本次没有的 tab,只要还有活记录绑在它上面就保留 ——
+   * 终端被杀/关闭后 pane 与 park 补条目都会消失,保留让退出动作在宽限期内持续可出队;
+   * 记录退出落地后不再有活记录绑定,保留条目自然消失。
+   */
+  commitSample(raw) {
+    const merged = new Map(raw);
+    for (const [tabId, tab] of this.committed) {
+      if (merged.has(tabId)) continue;
+      const stillBound = this.records.some(
+        (r) =>
+          r &&
+          r.state === "live" &&
+          (r.terminalId === tab.terminal || (tab.claimedSessionId && r.id === tab.claimedSessionId))
+      );
+      if (stillBound) merged.set(tabId, tab);
+    }
+    return merged;
+  }
+
+  /**
+   * 逐条执行队列;exit 动作不到宽限不出手。单条失败只影响该条(留在队列下轮重试)并记 this.error。
+   * 降级(I1):degraded 为真时真停写——入口与逐条派发前都检查,不执行任何 CLI 写命令;
+   * degraded 只在显式恢复路径(若有)或重启时清除,不在每轮无条件重置(否则会在界面仍显示
+   * 只读时静默恢复写入,状态与行为相反)。
+   */
+  async runQueue() {
+    if (this.degraded) return { failed: false, executed: 0 };
+    let failed = false;
+    let executed = 0;
+    for (const [key, action] of [...this.queue]) {
+      if (this.degraded) break; // 逐条派发前再查:中途降级立即停写,余下条目留在队列
+      if (action.kind === "exit") {
+        const since = this.pendingExit.get(action.sessionId);
+        if (since === undefined || Date.now() - since < EXIT_GRACE_MS) continue;
+      }
+      try {
+        await this.runAction(action);
+        this.queue.delete(key);
+        if (action.kind === "exit") this.pendingExit.delete(action.sessionId);
+        executed += 1;
+      } catch (error) {
+        failed = true;
+        this.error = cliErrorText(error);
+      }
+    }
+    if (executed > 0) {
+      // 写入成功后重拉快照(契约开发步骤 4),下一轮 diff 面对新真值
+      try {
+        const sessions = await callCli(["session", "list"]);
+        this.records = Array.isArray(sessions?.sessions) ? sessions.sessions : [];
+        const projects = await callCli(["project", "list"]);
+        this.projects = Array.isArray(projects?.projects) ? projects.projects : [];
+      } catch (error) {
+        failed = true;
+        this.error = cliErrorText(error);
+      }
+    }
+    return { failed, executed };
+  }
+
+  /** create 的归属解析:CLI 快照 + 本轮新建项目(含 PROJECT_EXISTS 后按路径解析回来的)。 */
+  resolveProject(tab) {
+    const known = [...this.projects, ...this.newProjects.values()];
+    return matchProject(tab.cwd, known);
+  }
+
+  /** 单个动作 → soloport-cli 命令(逐条 exec;失败抛出,由 runQueue 记错误并保留重试)。 */
+  async runAction(action) {
+    switch (action.kind) {
+      case "newProject": {
+        try {
+          const data = await callCli(["project", "add", "--path", action.path]);
+          this.newProjects.set(action.path, data.project);
+        } catch (error) {
+          if (error.code !== "PROJECT_EXISTS") throw error;
+          // 已存在不算失败:重拉清单,按路径解析出现有项目 id
+          const data = await callCli(["project", "list"]);
+          const hit = (Array.isArray(data?.projects) ? data.projects : []).find(
+            (p) => matchProject(action.path, [p]) !== null
+          );
+          if (!hit) throw error;
+          this.newProjects.set(action.path, hit);
+        }
+        return;
+      }
+      case "create": {
+        const project = this.resolveProject(action.tab);
+        if (!project) {
+          const error = new Error("找不到会话所属项目");
+          error.code = "PROJECT_NOT_FOUND";
+          throw error;
+        }
+        const agent = identityOf(action.tab);
+        const created = await callCli([
+          "session",
+          "create",
+          "--project",
+          project.id,
+          ...(agent !== null ? ["--agent", agent] : [])
+        ]);
+        // 建完立刻绑定终端;绑定失败整条算失败,下轮由 diffTabs 的「刚建记录」认领窗口续上,不重复建
+        await callCli([
+          "record",
+          "bind-terminal",
+          "--id",
+          created.session.id,
+          "--terminal",
+          action.tab.terminal
+        ]);
+        return;
+      }
+      case "adopt": {
+        const record = this.records.find((r) => r && r.id === action.sessionId);
+        if (!record) return; // 记录已被删除等:无事可写
+        if (record.terminalId !== action.tab.terminal) {
+          await callCli([
+            "record",
+            "bind-terminal",
+            "--id",
+            record.id,
+            "--terminal",
+            action.tab.terminal
+          ]);
+        }
+        if (record.state !== "live") {
+          await callCli(["record", "set-state", "--id", record.id, "--state", "live"]);
+        }
+        const agent = identityOf(action.tab);
+        if ((record.agentId ?? null) !== agent) {
+          await callCli(["record", "set-agent", "--id", record.id, "--agent", agent ?? ""]);
+        }
+        await callCli(["record", "touch", "--id", record.id]);
+        return;
+      }
+      case "move":
+        await callCli([
+          "record",
+          "set-project",
+          "--id",
+          action.sessionId,
+          "--project",
+          action.projectId
+        ]);
+        return;
+      case "exit": {
+        const record = this.records.find((r) => r && r.id === action.sessionId);
+        if (record && record.state === "live") {
+          await callCli(["record", "set-state", "--id", record.id, "--state", "exited"]);
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  render() {
+    // T8 只交付观测器与数据源;项目树/会话行的渲染在 T9 接管
+    return v_flex().size_full();
+  }
+}

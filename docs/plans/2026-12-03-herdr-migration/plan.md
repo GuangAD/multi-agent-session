@@ -67,7 +67,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 
 **I2 herdr mod**
 
-- [ ] **T8 观测器与记录同步**
+- [x] **T8 观测器与记录同步**
       事项:I2
       交付:终端里起 agent 会被登记为会话;退出标已退出;cd 换项目改归属;park 不误判;续接标签认领原记录。
       主测层:人工测试
@@ -328,3 +328,17 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. I1 八组命令面与封套端到端闭合,可交付给 I2 mod 经 `exec("node", [cli/dist/main.js, ...])` 调用
     2. 根 `pnpm test` 的 3 条 ConPTY 失败是沙箱环境限制,换机正常账号可复核;不要为它改旧 `src/`
     3. `cli/dist` 由 `.gitignore` 覆盖,T21 分发时要重新 `pnpm -C cli build` 并拷 JS 产物
+- 变更登记(T8 中) | T8 契约授权 `view()` 的 ProjectRow/SessionRow 形状逐字照 T9 契约,与「implementer 只读自己的契约」冲突 → 允许 T8 仅读 T9 的两个 typedef,不读实现要求;属任务边界澄清,不改 brief/spec。`callCli` 的 CLI 绝对路径 T1~T7 未定 → 定按序探测 `<appHome()>/../cli/dist/main.js`(仓库自持 home 与 T21 发行布局)与 `<appHome()>/cli/dist/main.js`(CLI 拷进 home 的布局),用 `readTextFile(path) === null` 探测、只缓存找到的路径、失败保持只读并中文提示;后续 mod 共用此入口,不回门 1
+- T8 观测器与记录同步 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 29% → 52%(任务后读数)
+  - 测试层:无自动化基座,模块内单测/集成/E2E 均无(契约如此);临时 harness 25 项断言全绿(身份归一/降级只读/park 哨兵/exited 不借壳)| 静态门 `herdr-app check home/mods/projects` exit 0 无告警| 人工 5 项待用户验证
+  - 基线:5d8b0606
+  - 评审:reviewer(独立)——Critical 1 条:OSC `app` 原串直存 agentId 与 CLI 插件 id 断链(claude-code/agy/kimi-code 等),已在 `cli.js` 加只读归一表并让写记录、adopt、标题门全过它;Important 3 条:降级只读未真停写(已加 runQueue 双检)、park 空 cwd 触发 `newProject("")` 反复失败(已改 park 哨兵抑制 create/exit)、exited 记录借同终端活壳(已让 exited 行只用记录自身 title/state);Minor M2 的 `gpui-kit.d.ts` 已删(它是 `herdr-app check` 副产物,检查会再生,提交前清掉)。范围复审判「闭合」
+  - 裁决:允许 T8 只读 `tasks/T9.md` 的两个 typedef(依 T8 契约函数节授权);`callCli` 按序探测 `<appHome()>/../cli/dist/main.js` 与 `<appHome()>/cli/dist/main.js`,只缓存找到的路径、失败保持只读并中文提示;app→CLI id 归一表是静态映射,不读写文件、不引 npm,CLI 侧别名表不动
+  - 变更登记:本文件在 T7 块下登记了 T8 进行中的 Q1/Q2,本次为正式落账;四层文档其余部分未改
+  - 结论:
+    1. I2 的 mod 只经 `callCli` 拿数据;CLI 路径探测规则后续 T9~T12/T16/T17 共用,不要在各自文件里再解析
+    2. app→CLI id 映射在 `cli.js` 的 `AGENT_APP_ALIASES`,新增 agent 时同时改这里与 CLI 插件 aliases;未知 app 原样保留
+    3. 本地实机必须让 `HERDR_APP_HOME` 指向与 `cli/` 同级的 `home/`(仓库 `<repo>/home` 即满足),否则观测器只读并提示
+  - 待裁决(M1) | brief 第 5 节第 34 条要求「终端创建即建 shell 记录」,T8/T10 契约写「全新会话不预建记录,交给观测器自然创建」,两者方向冲突;按回退协议须用户在 T10 开工前裁决(记录创建时机影响验收项 I2-10/11 与 I1-13)
+  - 遗留事项 | `herdr-app check` 会在 mod 目录再生 `gpui-kit.d.ts`(829KB),提交前已删;要在 `.gitignore` 或 T21 分发时排除,避免误入库/随包发布
