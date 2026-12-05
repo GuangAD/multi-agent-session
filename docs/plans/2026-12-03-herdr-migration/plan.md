@@ -242,7 +242,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - 变更登记 | 需求变更(用户新增):发行形态从「绿色目录」改为 Setup 安装器。brief 第 5 节新增第 85~88 条(NSIS + makensis、当前用户安装免管理员、卸载先问数据默认保留、cmd 启动器),第 4 节第 13 条扩为两个构建期依赖,第 7 节 I3 新增第 9、10 条验收,非目标第 8 条补「不做代码签名」;spec 增「安装器」模块与 `dist.makeInstaller`、技术选型补安装器行为;T21 增完成标准 4 与两条人工用例(人工 3→5),T22 人工 2→3;spec 分布人工 47→50。同时修掉 T7/T21 里「往根 package.json 加脚本」与 T1「不改根配置」的冲突:T7 改为不加脚本,T21 只加 devDependency 与两个构建脚本
 - 变更登记 | 需求变更(用户新增):CLI 不再打包 Node 运行时,改为用机器上 PATH 里的 Node ≥ 22。brief 第 5 节第 26 条改写、第 4 节第 4 条降为 Node ≥ 22、第 13 条构建期依赖只剩 NSIS、第 7 节 I3 第 8 条改为「缺失或过低时明确提示」、第 9 节补一条 Node 版本风险;spec 技术选型「打包」改为「CLI 运行时」并删掉 SEA/postject,契约表去掉 `dist.packCli`;T1 增 Node 版本自检(完成标准 4 + `assertNodeVersion` + 用例 7,单测 6→7);T21 改为拷 JS 产物并在无 Node 环境提示,人工用例换掉 SEA 那条;T22 增「没装 Node 的机器」一条(人工 3→4)。分发体积从约 180 MB 降到约 92 MB
 
-- T1 CLI 骨架与 JSON 封套 | 完成 | commit 待回填
+- T1 CLI 骨架与 JSON 封套 | 完成 | commit c5feeb29
   - 实现者:subagent(worker)| 上下文 12% → 24%(任务后读数)
   - 测试层:模块内单测 7/7 绿(契约测试规格 7 行,全在 `cli/src/commands/dispatch.test.ts` 的 seam `cli.runCli`)+ 评审守卫 10 条绿(两轮修复补入,不计入 63)| 模块间集成 无(本任务不涉)| E2E 无
   - 根工程:typecheck 与 build exit 0;`pnpm test` 417/420,红的 3 条在 `src/main/pty-registry.kill-tree.test.ts`(沙箱账户下 `tasklist` 报「拒绝访问」,既有环境限制,与本次改动无关);`pnpm lint` 的 20 条 error 全在冻结的 `src/` 旧实现,`cli/` 零告警
@@ -254,7 +254,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. T2~T6 注册命令:各自模块顶部 `import { defineCommand } from '../commands/index.js'` 调用一次,再由 `commands/index.ts` 副作用 import 拉进来,否则 build 后注册表为空;`group` 必须命中 `usage.ts` 的八组,否则 `defineCommand` 直接抛错
     2. 处理函数返回值即 `data`;要指定错误码/退出码/原文就 `throw Object.assign(new Error('给人看的一句话'), { code, exitCode: 1|2, detail })`,`runCli` 原样出封套;不带 `code` 的异常归一 `STORE_IO` + 堆栈进 detail
     3. pnpm 一律用 `corepack pnpm`(仓库 pin 10.17.1,PATH 上是 9.4.0);`pnpm-lock.yaml` 除 cli importer 外另有 14 行 `libc:` 元数据是 pnpm 10 重新生成的噪声,已在 commit 信息点名
-- T2 记录存储与记录操作 | 完成 | commit 待回填
+- T2 记录存储与记录操作 | 完成 | commit e8db943a
   - 实现者:subagent(worker,原模型限流后由 magpie/zhipu/glm-5.3-flash 收尾)| 上下文 26% → 39%(任务后读数)
   - 测试层:模块内单测 23/23 绿(`load` 6 / `lock` 4 / `records` 6 / `commands/record` 7)| 评审守卫 8 条绿(原子写、mutate 抛错、读者持句柄 rename、僵尸锁 TOCTOU、stray flag、strict 三态×3)| 模块间集成 无(T7 承接)| E2E 无
   - 根工程:typecheck/build exit 0;`pnpm test` 417/420(与 T1 相同的 3 条 ConPTY 台架用例因沙箱账户 `tasklist` 拒绝访问失败);`pnpm lint` 20 error 全在冻结的 `src/` 旧实现,`cli/` 零告警
@@ -267,7 +267,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. 所有写命令经 `updateStore(storePaths(), store => …)`,mutate 必须同步且不得嵌套调用;失败原文件不动、锁在 finally 释放
     3. Windows rename 对读者打开的目标会 EPERM,已在 `saveStore` 内置 2s/20ms 有界重试;下游不要绕过 `saveStore` 直接 rename
 - 变更登记(T3 中) | spec 命令面写 `scan --project --agent`,但 T1 的 runCli 强制两段(组+action),`scan --project X` 会退 2。裁决:单命令组(scan/import/resume)且 argv[1] 以 `-` 开头时省略 action,直接派发该组唯一命令;组内注册第二条命令后省略 action 退 2;`scan --project` 的值是项目目录绝对路径(T11 的 projectPath),`import --project` 是 store 里的项目 id(两者语义不同,已写进 spec 命令出参表)。改动落在 `cli/src/commands/index.ts` 与新增守卫用例,四层文档由主管同步,不回门 1(brief 第 5 节第 16、17 条只定八组,未定 action 令牌是否可省;属 spec 落点)
-- T3 agent 插件与五家扫描 | 完成 | commit 待回填
+- T3 agent 插件与五家扫描 | 完成 | commit 2ea3f66a
   - 实现者:subagent(worker)| 上下文 24% → 41%(任务后读数)
   - 测试层:模块内单测契约 5 条按文件拆成 8 个 it() 全绿(fixture 回放 5 / 空 home / 坏 jsonl / codex 取舍 / scan 命令)| 裁决守卫 1 条(单命令组省略 action 的正反两面)| 模块间集成 无(T7 承接)| E2E 无
   - 根工程:typecheck/build exit 0;`pnpm test` 417/420(同 T1/T2,3 条 ConPTY 台架受沙箱 `tasklist` 限制);CLI 全量 57 passed
@@ -280,7 +280,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. 五家插件清单在 `cli/src/agents/plugins/index.ts`,顺序 claude/codex/antigravity/pi/kimi;`agentById` 支持 kimi 别名 `kimi-code`
     3. 环境变量 `SOLOPORT_AGENT_HOME` 可把 agent home 指到临时目录,fixture 已逐字复制进 `cli/src/agents/plugins/*/__fixtures__/`;旧 `src/` 零改动
 - 变更登记(T4 中) | T4 契约写「在 `store.updateStore` 的 mutate 内调用 runImport」,但 `runImport` 是 async、T2 的 mutate 必须同步(锁内重读 → 同步改 → await save),机械照做会在微任务里追加会话而落盘文件不含它们,命令却报成功条数。裁决:命令层手动 `acquireLock → loadStore → await runImport → await saveStore → finally release`,使用 T2 既有 seam、不改 T2 文件;代价是扫描期间持锁,大历史可能让其他写者在 5s 上限内等锁超时,本期接受。属 spec 落点,不回门 1
-- T4 历史会话导入 | 完成 | commit 待回填
+- T4 历史会话导入 | 完成 | commit 100ec07b
   - 实现者:subagent(worker)| 上下文 25% → 47%(任务后读数)
   - 测试层:模块内单测契约 7/7 绿(首次/重复导入、cwd 四形状、孤儿、同 agent 同 id 不同目录、不同 agent 同 id、无扫描器)+ 裁决守卫 1 条(命令层落盘真有导入记录)+ 评审守卫 2 条(kimi/kimi-code 别名往返、标题与 activityAt 缺省)| 模块间集成 无(T7 承接)| E2E 无
   - 根工程:typecheck/build exit 0;`pnpm test` 417/420、`pnpm lint` 20 error 均与 T1~T3 相同(冻结的旧实现与沙箱 ConPTY 限制),CLI 全量 67 passed
@@ -292,7 +292,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `import --project <项目id> --agent <id>` 出 `{imported, skipped}`;别名必须先经 `agentById` 解析成 `agent.id` 再入库,否则去重键按拼写分叉
     2. 导入记录 `origin:'imported'` / `state:'exited'`;无 externalTitle 时 title 取 agent.name,无 activityAt 时字段整个缺省
     3. 导入是唯一会跨扫描持锁的写命令;T7 的并发用例若暴露 5s 等锁超时,优先把扫描挪到锁外而不是放宽去重语义
-- T5 续接参数 | 完成 | commit 待回填
+- T5 续接参数 | 完成 | commit 97cdd0b2
   - 实现者:subagent(worker)| 上下文 27% → 48%(任务后读数)
   - 测试层:模块内单测契约 7/7 绿(五家 resumeArgv 逐字一致、未知带/不带 command、无 external、null 退化等内嵌断言)| 评审守卫 1 条(null 退化桩直测)| 模块间集成 无(T7 承接)| E2E 无
   - 根工程:typecheck/build exit 0;根 test/lint 与 T1~T4 同(ConPTY 沙箱限制 + 冻结 src 的既有 error);CLI 全量 75 passed
@@ -304,7 +304,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `resume --agent <id> [--external <id>] [--command <cmd>]` 出 `{program, args, unsupportedResume}`,别名经 `agentById` 归一后取 `agent.id`
     2. 未知 agent 有 `--command` 时原样返回 program + `unsupportedResume:true`;无 command 抛 `AGENT_UNKNOWN`;五家 `resumeArgv` 与旧插件逐字一致
     3. 单命令组省略 action 已可用;具名 action 为 `build`,`--help` 会显示它
-- T6 worktree 建删列 | 完成 | commit 待回填
+- T6 worktree 建删列 | 完成 | commit cd9094c2
   - 实现者:subagent(worker)| 上下文 27% → 49%(任务后读数)
   - 测试层:模块内单测契约 10/10 绿(纯函数 6 / 服务 4,真实 git 临时仓库 + 注入 runner)| 评审守卫 1 条(重试耗尽)| 模块间集成 无(T7 承接)| E2E 无
   - 根工程:typecheck/build exit 0;根 test/lint 与 T1~T5 同(ConPTY 沙箱限制 + 冻结 src 的既有 error);CLI 全量 86 passed
@@ -316,7 +316,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `worktree create|remove|list|is-root` 四 action 必填,组有多命令不会走省略 action 规则; `--project` 是 store 项目 id
     2. 删除安全链:name 白名单 → `<项目>/.worktree/` 前缀守卫 → 只删目标目录 → `rmdir` 空父目录(失败忽略);孤儿只清项目内路径
     3. git 一律 `execFile('git', args)`,stdout/stderr 同收;脏改动无 force 退 `WORKTREE_DIRTY` 并透 git 原文,强删后分支保留
-- T7 CLI 端到端验收 | 完成 | commit 待回填
+- T7 CLI 端到端验收 | 完成 | commit 5d8b0606
   - 实现者:subagent(worker)| 上下文 28% → 51%(任务后读数)
   - 测试层:模块间集成 6/6 绿(真子进程黑盒:全链路、失败封套、stdout 纯净、并发写、损坏恢复、旧应用回归)| CLI 全量 92 passed| 人工 1 项(根 typecheck/test/build 由 controller 实跑)| E2E 无
   - 根工程:typecheck/build exit 0;`pnpm test` 420 总数与迁移前一致;implementer 那次 420/420,controller 与 reviewer 复跑 417/420——3 条 ConPTY 台架因沙箱账户 `tasklist` 拒绝访问失败(单独跑同文件必红,与 T1~T6 基线相同),按环境限制采信,不计 T7 缺陷
@@ -329,7 +329,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. 根 `pnpm test` 的 3 条 ConPTY 失败是沙箱环境限制,换机正常账号可复核;不要为它改旧 `src/`
     3. `cli/dist` 由 `.gitignore` 覆盖,T21 分发时要重新 `pnpm -C cli build` 并拷 JS 产物
 - 变更登记(T8 中) | T8 契约授权 `view()` 的 ProjectRow/SessionRow 形状逐字照 T9 契约,与「implementer 只读自己的契约」冲突 → 允许 T8 仅读 T9 的两个 typedef,不读实现要求;属任务边界澄清,不改 brief/spec。`callCli` 的 CLI 绝对路径 T1~T7 未定 → 定按序探测 `<appHome()>/../cli/dist/main.js`(仓库自持 home 与 T21 发行布局)与 `<appHome()>/cli/dist/main.js`(CLI 拷进 home 的布局),用 `readTextFile(path) === null` 探测、只缓存找到的路径、失败保持只读并中文提示;后续 mod 共用此入口,不回门 1
-- T8 观测器与记录同步 | 完成 | commit 待回填
+- T8 观测器与记录同步 | 完成 | commit f0338bf9
   - 实现者:subagent(worker)| 上下文 29% → 52%(任务后读数)
   - 测试层:无自动化基座,模块内单测/集成/E2E 均无(契约如此);临时 harness 25 项断言全绿(身份归一/降级只读/park 哨兵/exited 不借壳)| 静态门 `herdr-app check home/mods/projects` exit 0 无告警| 人工 5 项待用户验证
   - 基线:5d8b0606
@@ -342,7 +342,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     3. 本地实机必须让 `HERDR_APP_HOME` 指向与 `cli/` 同级的 `home/`(仓库 `<repo>/home` 即满足),否则观测器只读并提示
   - 待裁决(M1) | brief 第 5 节第 34 条要求「终端创建即建 shell 记录」,T8/T10 契约写「全新会话不预建记录,交给观测器自然创建」,两者方向冲突;按回退协议须用户在 T10 开工前裁决(记录创建时机影响验收项 I2-10/11 与 I1-13)
   - 遗留事项 | `herdr-app check` 会在 mod 目录再生 `gpui-kit.d.ts`(829KB),提交前已删;要在 `.gitignore` 或 T21 分发时排除,避免误入库/随包发布
-- T9 项目树与会话行 | 完成 | commit 待回填
+- T9 项目树与会话行 | 完成 | commit ae64ee8f
   - 实现者:subagent(worker)| 上下文 31% → 53%(任务后读数)
   - 测试层:无自动化基座(契约如此);临时 harness 86 项纯逻辑断言全绿(常量逐字、rail 160 边界、两独立共享键、stale 10s、图标 tint、⑂/提亮/无动画、锚点)| 静态门 `herdr-app check home/mods/projects` exit 0| 人工 5 项待用户验证
   - 基线:f0338bf9
@@ -354,7 +354,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. 折叠/展开是 `projects.collapsed` 与 `projects.expanded` 两个独立 shared 键,T9 不写文件
     3. 行内「+」/「⋯」/右键/点击只留锚点,内容分别由 T10/T11/T12 接;五个 SVG 与 `src/main/agents/plugins/<id>/icon.svg` 逐字节一致且源零改
 - 变更登记 | 用户 2026-12-05 裁决 T8 评审 M1:brief 第 5 节第 34/35 条(建终端即建 shell 记录、agent 接管复用)与第 53 条(全新会话不预建记录)冲突,按 34/35 执行;新增 `DECISIONS.md` J-014 取代第 53 条,brief 本轮冻结不改、门 3 收尾统一修订。同步改 `spec.md`「数据怎么进」与覆盖分布(人工 53→54)、`tasks/T10.md`(完成标准 1、处理策略、接口消费、函数注释、开发步骤 4~8、人工第 5 条)与 plan T10 人工 4→5;不回门 1(用户裁决已覆盖该冲突)
-- T10 新建会话菜单与 space 复用 | 完成 | commit 待回填
+- T10 新建会话菜单与 space 复用 | 完成 | commit d9b68e00
   - 实现者:subagent(worker)| 上下文 34% → 43%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 差值(基线 61 条诊断 → 修复后 60,仅少 C1 的 `TS2304: Cannot find name 'run'`,零新增;`TS2304/TS2305` = 0)| 人工 5 项待用户验证
   - 基线:ed1c70c5
@@ -366,3 +366,5 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
+- 暂停点 | 2026-12-05 用户要求暂停(完成 T10 后)。已完成 T1~T10,HEAD 见 `git log`;下一步 T11(续接、聚焦与标签认领),依赖 T8 的 `callCli`/观测器、T5 的 `resume`、T2 的 `record claim|bind-terminal|set-external`、T3 的 `scan --project <绝对路径>`;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
+- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接
