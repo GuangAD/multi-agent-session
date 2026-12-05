@@ -46,7 +46,7 @@ function appRoot() {
  * 怎么用:src 是绝对路径;远程机器(on 非空)不拷,返回 null 由调用方给说明行。
  * 出错时:返回 null(不抛);失败原因由调用方统一显示。
  */
-async function materializeImage(src, on) {
+export async function materializeImage(src, on) {
   if (on) return null;
   const ext = extOf(src);
   const name = `${shortHash(String(src))}-${previewSeq}${ext ? `.${ext}` : ""}`;

@@ -109,7 +109,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 4 项
       挡谁:无
 
-- [ ] **T14 Changes 面板**
+- [x] **T14 Changes 面板**
       事项:I2
       交付:列表 → 全屏 diff;逐文件暂存/取消/丢弃;分支栏切换与新建;底部提交。
       主测层:人工测试
@@ -367,8 +367,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
-- 暂停点 | 2026-12-05 首次暂停(完成 T10),之后完成 T11、T12、T13;当前进度 T1~T13 全部完成,下一步 T14(Changes 面板),依赖 T13 的 `location`/`renderPreview`/`primePreview`/`openInVSCode` 与 T8 的 `callCli`/降级只读;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
-- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败
+- 暂停点 | 2026-12-05 首次暂停(完成 T10),之后完成 T11、T12、T13、T14;当前进度 T1~T14 全部完成,下一步 T15(Agents 区),只依赖 T8 的观测器快照与 T15 自己的布局入口(无跨任务新接口);开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`;④弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它
+- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复
 - T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
@@ -391,8 +391,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `<mod>.<command>` 只回命令名,任何「需要用户输入文本」的流程都不能靠 confirm/prompt 回传,要么自绘弹层(见 `rename-dialog.js`)要么把文本写进 `shared(PENDING_KEY)` 后自己取
     2. 弹层必须「先取数据再 `window.open_dialog`」;`cx.notify()` 只重绘本视图,弹层不会跟着刷新
     3. 破坏性操作三条链固定:删会话 = kill → `worktree remove` → `session remove`;移除项目 = 先 kill 其下活终端 → `project remove`;建 worktree 会话 = `is-root` → 自绘对话框(名称与起点分支均必填)→ 创建中禁用 → `tab.new` + T11 认领链
-- T13 Files 面板 | 完成 | commit 待回填
-  - 实现者:subagent(worker, magpie/workbuddy/deepseek-v4.1-flash)| 上下文 51% → 待读
+- T13 Files 面板 | 完成 | commit 027e666f
+  - 实现者:subagent(worker, magpie/workbuddy/deepseek-v4.1-flash)| 上下文 未记 → 19%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/soloport-panels` exit 0 + 新目录 tsc 16 条诊断全为 `TS2345`(`theme()` 颜色类型噪音,`TS2304/2305` = 0,类别集与 projects 基线同)+ herdr 符号导入审计 clean | 人工 4 项待实机(T20 布局接入后才有面板入口)
   - 基线:b94dbef3
   - 评审:reviewer(独立)——Critical 0 / Important 1 / Minor 8。Important 1:`renderPreview` 的 Editor 保留态不能在渲染相位建(宿主 `refuse_creation_in_render`),原写法「未命中在 render 里补建」必然落空,而 T14 直接消费会静默丢语法高亮 → 处置:spec 契约表补 `panels.primePreview` 与 `panels.openInVSCode`,T13/T14 契约写明「首次渲染前必须预热」,`files-preview.js` 头部注释改成事实。Minor 收 6 条(上下文切换补 `watchFolder` 取消、列目录错误去掉 `Error:` 前缀、图片过大/拷贝失败改专属说明行、预览编辑器跟 `settings()` 的字号字体、`primePreview` 注释改指新契约、撤销「未命中补建」的说法);挂起 2 条见挂起清单
@@ -402,3 +402,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `image()` / `svg()` 只认应用目录内的相对路径(`AppAssets` 拒绝对路径与 `..`,Windows 盘符还会先被当成 URI);要显示用户图片必须先拷进 `appHome()`,且文件名带序号,gpui 的图片缓存以资源路径为键
     2. 预览保留态(`EditorState`)只能在任务里建:渲染相位建态被宿主抛掉,`primePreview` 已是契约接口,T14 首次渲染前必须先调它,否则静默退成无高亮纯文本
     3. 面板不夺终端键盘焦点靠「不建 Input / 不取 focus_handle」;`Editor` 预览点左键会聚焦(宿主行为,出厂 files 同款),实机判是否影响终端输入
+- T14 Changes 面板 | 完成 | commit 待回填
+  - 实现者:subagent(worker, magpie/workbuddy/deepseek-v4.1-flash)| 上下文 19% → 26%(任务后读数)
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check` exit 0 + 新目录 tsc 零诊断(目录内 16 条 `TS2345` 全在 T13 的 `files-preview.js`/`files-tree.js`,`TS2304/2305` = 0)+ herdr 符号导入审计 clean + 桩宿主 harness 58 条断言全绿(真实临时 git 仓库,controller 复跑)| 人工 4 项待实机(T20 布局接入后才有面板入口)
+  - 基线:027e666f
+  - 评审:reviewer(独立)——首轮 **BLOCK**:Critical 1(三个自绘弹层全部打不开:`dialogs()` 取的是 herdr 导出的 `window()` 读数函数,弹层方法实际挂在**全局** `window` 上,导入同名符号把全局遮蔽了;check 与桩宿主都盖不住)、Important 2(提交与暂存两个「忙」旗标互不相斥,会撞 `index.lock`;`refreshIfDue` 丢了 `busy` 守卫,写操作中会把半截状态刷上屏)。修复轮 1 全收:C1 改 `window as windowInfo` + `globalThis.window`(两个文件),I1/I2 补守卫,另收 Minor 4 条(watch 挂仓库根、`currentBranch` 失败返回 null 不再误判换分支、非仓库分支清 error、切目录重置 `busy`/`committing`、提交后清输入框加上下文守卫)。复审(新上下文,`:low`)判「八条全部 ADDRESSED / 无新增 Critical/Important / 可提交」,并点出 1 条新 Minor(旧上下文的 `finally` 会放掉新上下文的写锁)→ 修复轮 2 用 `this.context === context` 收掉
+  - 反向验证:C1 的鉴别力靠改桩宿主取得——桩原先把 `open_dialog` 挂在 herdr 的 `window` 读数函数上(正是它掩盖了 C1);改挂 `globalThis.window` 后,代码未修时 harness 抛 `TypeError: dialogs(...).open_dialog is not a function`,修完 58 条全绿
+  - 裁决:①三个弹层(丢弃确认 / 分支切换 / 新建分支)一律**自绘**,不用出厂 confirm/prompt(`nextCommand()` 不回参数,T12 已踩);②「查看文件」切内容视图前必须 `primePreview`(渲染相位建态被宿主拒绝);③Changes 内容视图里的图片复用 T13 的 `materializeImage`(`image()` 只读应用目录,见 J-015),为此把它从 `files-tree.js` 导出;④未跟踪文件的「丢弃」等于删文件,超出 `restore` 语义,不给入口;⑤弹层驱动的写不经部件的写锁,登记为挂起
+  - 变更登记:改过 `tasks/T14.md`(涉及文件补 `files-tree.js` 的导出)、本文件;`spec.md` 未改(契约表 `panels.refresh` / `panels.stageFile` 一行已覆盖本任务写操作面,新增导出都是 mod 内共享)
+  - 结论:
+    1. 弹层方法只在**全局** `window` 上:从 herdr 导入 `window` 会遮蔽它——读数用别名 `windowInfo()`、弹层用 `globalThis.window`;桩宿主必须照宿主真实形状写,否则自检会放过这类错误
+    2. 面板三类写操作(stage/unstage/commit)用 `busy`/`committing` 互斥,写操作期间定时器不发 `git status`;`git status --porcelain -z` + `diff --numstat -z` 覆盖 `MM`、纯暂存、`??`、无 HEAD 四种形状
+    3. 未跟踪文件没有 `+/−` 计数(蓝本靠打开文件回写),纯暂存文件的「丢弃」是静默 no-op(`restore` 对索引区无动作)
