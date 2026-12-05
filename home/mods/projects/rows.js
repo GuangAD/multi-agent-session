@@ -1,5 +1,5 @@
 // 行渲染(T9):项目行与会话行(spec 模块契约 projects.renderTree 的「单行」生产面,
-// 给 T10 行内锚点/右键与 T12 菜单扩展)。常量逐字照 tasks/T9.md 数据结构节;
+// 给 T10 行内锚点与 T12 右键菜单扩展)。常量逐字照 tasks/T9.md 数据结构节;
 // 折叠/展开只读 shared、点击时 setShared(契约 renderProject 注释)——两个键互相独立
 // (projects.collapsed = 项目收起,projects.expanded = 超 8 条的「显示更多」展开),
 // 重启保持由 herdr 对 shared 的持久化负责,本任务不写任何文件。
@@ -11,6 +11,7 @@ import { shared, setShared, theme } from "herdr";
 import { agentIcon, statusDot } from "./icons.js";
 import { openAgentMenu } from "./new-session.js";
 import { openSessionById } from "./open.js";
+import { openProjectMenu, openSessionMenu } from "./menus.js";
 
 // —— 视觉常量(逐字契约 tasks/T9.md 数据结构节)——
 export const ROW_H = 32;               // 项目行高
@@ -120,7 +121,7 @@ function chevron(open, t) {
 
 /**
  * 行内锚点:悬停出现的「+」与「⋯」。「+」在 T10 接新建会话菜单(action 由调用方给);
- * 「⋯」仍是 T12 的「更多」菜单落点。点击一律 stop_propagation,防误触整行的折叠/切会话。
+ * 「⋯」在 T12 接项目右键菜单(与行右键同一张表)。点击一律 stop_propagation,防误触整行的折叠/切会话。
  */
 function rowAnchor(kind, id, glyph, label, t, action) {
   return div().id(`${kind}-${id}`).flex_none().px(3).rounded(4).text_size(13)
@@ -137,13 +138,13 @@ function rowAnchor(kind, id, glyph, label, t, action) {
 
 /**
  * 用途:渲染项目标题行(单行;T10 的「+」/「⋯」锚点落在这里)。
- * 怎么用:纯渲染;折叠只读 shared,点击标题行 setCollapsed(仅折叠,不切会话,契约完成标准 3)。
+ * 怎么用:纯渲染;折叠只读 shared,点击标题行 setCollapsed(仅折叠,不切会话,契约完成标准 3);
+ * 右键与「⋯」都打开 T12 的项目菜单(同一张条目表,menus.js)。
  * 出错时:不抛;name/color/count/status 缺字段全部有兜底。
  * 视觉(契约完成标准 1/5、D4):行高 ROW_H、收起后 COLLAPSED_H;18px 空间色首字母方块;
  * 名称 13px/600;含当前会话的项目左侧 2px 强调条;项目行不显示分支;收起时显示会话数与聚合状态点。
  */
 export function renderProjectRow(cx, p, state, t) {
-  void cx;
   const opts = state && typeof state === "object" ? state : {};
   const collapsed = opts.collapsed === true;
   const hover = opts.hover && typeof opts.hover === "object" ? opts.hover : {};
@@ -162,6 +163,10 @@ export function renderProjectRow(cx, p, state, t) {
       hover.project = next;
       notify();
     })
+    .on_mouse_down("right", (_event, cx) => {
+      cx.stop_propagation();
+      openProjectMenu(p.id, cx);
+    })
     .on_click(() => setCollapsed(p.id, !collapsed))
     .tooltip(collapsed ? `${name}(${p.count ?? 0})` : name)
     .child(chevron(!collapsed, t))
@@ -174,7 +179,8 @@ export function renderProjectRow(cx, p, state, t) {
       .child(rowAnchor("project-new", p.id, "+", "新建会话", t, (cx) =>
         // 行模型(ProjectRow)没有项目路径:path 留空,菜单自己经 project list 补
         openAgentMenu({ projectId: p.id, path: "" }, cx)))
-      .child(rowAnchor("project-more", p.id, "⋯", "更多", t, null)))
+      .child(rowAnchor("project-more", p.id, "⋯", "更多", t, (cx) =>
+        openProjectMenu(p.id, cx))))
     .when(collapsed, (el) => el
       .child(div().flex_none().text_size(11.5).text_color(t.dim)
         .child(String(p.count ?? 0)))
@@ -185,7 +191,8 @@ export function renderProjectRow(cx, p, state, t) {
 
 /**
  * 用途:渲染会话行(单行;T11 的点击接续接已接、T12 的右键落点)。
- * 怎么用:纯渲染;点击走 open.js 的 openSessionById(T11),行内不读记录;stale 由调用方算好经 opts.stale 传入。
+ * 怎么用:纯渲染;点击走 open.js 的 openSessionById(T11),右键打开 T12 的会话菜单(menus.js);
+ * 行内不读记录;stale 由调用方算好经 opts.stale 传入。
  * 出错时:不抛;title/branch 缺字段按空串。
  * 视觉(契约完成标准 2/5、D4):品牌图标 + 图标右下角状态点;上行标题 13px/600、下行分支
  * (worktree 前缀「⑂」);working 标题提亮为 theme().foreground,无转圈动画;
@@ -203,6 +210,11 @@ export function renderSessionRow(cx, row, opts, t) {
   return h_flex().id(`session-${safe.id}`)
     .h(SESSION_ROW_H).pl(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(t.hover))
+    .on_mouse_down("right", (_event, cx) => {
+      // T12 会话菜单:右键与左键互不干扰(右键不开终端),先挡住冒泡再弹层
+      cx.stop_propagation();
+      openSessionMenu({ id: safe.id, title }, cx);
+    })
     .on_click((_event, cx) => {
       // T11 接续接:活会话只聚焦,否则起终端续接并认领原记录(open.js)。任务经 cx.spawn 起,
       // 点击本身不等待;同一记录连点不额外加锁,靠观测器下一轮对账收敛。

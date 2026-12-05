@@ -95,7 +95,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 4 项
       挡谁:T12
 
-- [ ] **T12 右键菜单与删除确认**
+- [x] **T12 右键菜单与删除确认**
       事项:I2
       交付:两类右键菜单按 D4 出条目;删会话/删项目/导入/建 worktree 入口走 `confirm`,文案写明不动 agent 存储与磁盘。
       主测层:人工测试
@@ -379,3 +379,14 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 活会话判据必须是「`terminalId` 仍在 `terminals()` 且该 tab 的 pane `app` 非空」,否则重启后的干净 shell 会被当成活会话
     2. 认领链固定顺序:反查 tab → `tab.rename {name:""}` 清唯一名 → `hc` 贴 `soloport.session=<id>` → `record claim`;贴标签前必须先查「是否已有别的活终端持有该标签」,否则观测器来回震荡
     3. 回填宁可不写也不写错:候选缺 `activityAt`、早于启动时间、已被别的记录认领、本轮已挑走,任一命中都不写回
+- T12 右键菜单与删除确认 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 44% → 51%(任务后读数)
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T11 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 桩自检 77/77(条目表、confirm 接线、删会话顺序、导入、改名、建 worktree 执行链、起点必填、空名拒绝)
+  - 基线:9b8bcac5
+  - 评审:reviewer(独立)首轮 **BLOCK**:Critical 2(①重命名必失败——出厂 `prompt` 提交时用 `run(name, {...args, name:text})` 带出文本,而 `nextCommand()` 只回命令名,于是 `renameProject(id, undefined)` 恒走「名称不能为空」;②「起点分支」留空必失败——弹层说不填默认 HEAD,CLI 侧 `--base` 必填,结果目录已建、终端已开、记录没建)、Important 2(①菜单先开弹层后取数据,`cx.notify()` 只重绘本视图、弹层不保证重绘;②移除项目不关终端,残留活终端会被观测器自动收养重建项目)。修复轮 1 全部收掉:重命名改自绘单输入弹层并新增 `rename-dialog.js`、命令面收回契约四条、起点分支改必填、菜单改「先取数据再开层」、移除项目先 kill 其下活终端;范围复审判「闭合」。P2 三项挂起(`state.loading` 在开层前恒 false、无按 id 关弹层的 API、别家弹层叠层时 `close_dialog` 会关最上层)
+  - 裁决:获准破例改 `main.js` 两行(import + `startCommandLoop(cx)`,命令循环必须挂在 shown 副本的 `init()`),业务分支全在 `confirm-dialogs.js`;起点分支本轮在 T12 内改必填,CLI 缺省取 HEAD 留到门 3 评估(避免动 T2 已提交的 `--base` 必填用例);移除项目先关其下终端属 spec 落点裁决(不杀就会被第 39/40 条自动收养,用户会看到「删不掉」),confirm 文案末尾追加「该项目下正在运行的终端会被关闭。」;删会话遇脏改动中止时终端已停、记录仍在,文案按事实写
+  - 变更登记:改 `tasks/T12.md`(创建清单加 `rename-dialog.js` 并注明理由;`CONFIRM_REMOVE_PROJECT_DETAIL` 同步追加终端一句);本文件勾选 T12 并加本块
+  - 结论:
+    1. `<mod>.<command>` 只回命令名,任何「需要用户输入文本」的流程都不能靠 confirm/prompt 回传,要么自绘弹层(见 `rename-dialog.js`)要么把文本写进 `shared(PENDING_KEY)` 后自己取
+    2. 弹层必须「先取数据再 `window.open_dialog`」;`cx.notify()` 只重绘本视图,弹层不会跟着刷新
+    3. 破坏性操作三条链固定:删会话 = kill → `worktree remove` → `session remove`;移除项目 = 先 kill 其下活终端 → `project remove`;建 worktree 会话 = `is-root` → 自绘对话框(名称与起点分支均必填)→ 创建中禁用 → `tab.new` + T11 认领链

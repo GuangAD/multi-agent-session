@@ -18,6 +18,7 @@ import { isRail } from "./layout.js";
 import { staleSessionIds } from "./rows.js";
 import { renderTree } from "./tree.js";
 import { backfillExternal, takeBackfillJobs } from "./backfill.js";
+import { startCommandLoop } from "./confirm-dialogs.js";
 import {
   COMMAND_RETRIES,
   EXIT_GRACE_MS,
@@ -96,6 +97,7 @@ export default class ProjectsSidebar extends View {
     this.busy = false;
     if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
     cx.timer.every(SAMPLE_MS, (cx) => this.pump(cx));
+    startCommandLoop(cx); // T12:confirm 回调的命令循环(命令只送到 shown 副本,即本视图)
   }
 
   async pump(cx) {
