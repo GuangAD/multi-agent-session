@@ -131,6 +131,8 @@ flowchart LR
 | `panels.refresh` / `panels.stageFile` | diff 列表刷新与逐文件操作 | Changes | 面板 mod(T14) | 是 | 否 |
 | `panels.openInVSCode` | 用 VS Code 打开文件并定位到行列 | Files 与 Changes 的「VS Code 打开」 | 面板 mod(T13) | 是 | 否 |
 | `agents.renderAgentRow` | 程序图标 + 叠加状态点 | 布局 | Agents mod(T15) | 否 | 否 |
+| `agents.renderAgents` | 整区渲染(分组 / 折叠 / rail) | 布局 | Agents mod(T15) | 否 | 是:折叠态在 shared |
+| `agents.statusDot` | 状态点(叠在图标右下角) | Agents 行 | Agents mod(T15) | 否 | 否 |
 | `settings.renderThemeCard` | 主题卡与写入 `app.theme` | 设置弹窗 | 设置弹窗(T16) | 否 | 否 |
 | `chrome.requestClose` | 关闭前查活终端数并确认 | 标题栏 | 标题栏(T17) | 是 | 否 |
 | `controller.forwardNewSession` | `Ctrl+N` → `setShared("projects.newSession")` | 侧栏 | 命令接收器(T17) | 是 | 否 |
@@ -264,6 +266,21 @@ type TabAction =
   | { kind: 'newProject'; path: string }
 ```
 
+**Agents 区视图模型**(mod 内,不落盘;数据来自 `agents()` 与 `terminals()`):
+
+```ts
+interface AgentRowView {
+  address: string; title: string; programName: string
+  icon: string | null; tint: boolean
+  status: 'working' | 'blocked' | 'done' | 'idle'
+  focused: boolean; machine: string | null
+}
+// 不变量:排序权重 blocked 4 > done 3 > working 2 > idle 1;
+// 状态点直径为图标尺寸的 0.45,锚在右下角,用 absolute 定位
+```
+
+常量:`RAIL_PX = 160`、`ICON_PX = 15`、`DOT_PX = 7`、`COLLAPSED_KEY = 'agents.collapsed'`。
+
 **主题文件**(`home/themes/<name>.json`,9 套):
 
 ```json
@@ -282,6 +299,7 @@ type TabAction =
 | `projects.agents` | `KnownAgent[]` | 侧栏 | 侧栏(缓存先用旧值) |
 | `projects.newSession` | `{ projectId, at } \| null` | controller、侧栏 | 侧栏 |
 | `soloport.closePrompt` | `{ count, dismissed }` | 标题栏 | 标题栏 |
+| `agents.collapsed` | `{ groups: Record<string, boolean>; helpers: Record<string, boolean> }` | Agents 区 | Agents 区 |
 
 ## 技术选型与约束
 
