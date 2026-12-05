@@ -7,11 +7,14 @@
 // 无顶层 await;run() 恒返回 null;checking() 为真时不启动任何定时器
 // (herdr-app check 会真跑 init(),写文件前判 checking() —— 本任务不写文件,只在 init 门处拦截)。
 
-import { View } from "gpui-kit";
-import { v_flex } from "gpui-base";
-import { checking, panes, spaces, terminals } from "herdr";
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { checking, focused, layout, panes, shared, spaces, terminals, theme } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { view } from "./model.js";
+import { isRail } from "./layout.js";
+import { staleSessionIds } from "./rows.js";
+import { renderTree } from "./tree.js";
 import {
   COMMAND_RETRIES,
   EXIT_GRACE_MS,
@@ -64,6 +67,14 @@ function actionKey(action) {
   }
 }
 
+/** 强调条判据:聚焦终端绑定的活记录(应用记录 terminalId ↔ focused().terminal);展示性读数,非身份判定。 */
+function focusedSessionIdOf(records, focus) {
+  if (!focus || typeof focus.terminal !== "string" || focus.terminal === "") return null;
+  const list = Array.isArray(records) ? records : [];
+  const hit = list.find((r) => r && r.state === "live" && r.terminalId === focus.terminal);
+  return hit ? hit.id : null;
+}
+
 export default class ProjectsSidebar extends View {
   init(_props, cx) {
     this.committed = new Map();   // 上次已提交样本(diffTabs 的 prev);泵保证:消失的 tab 在退出落地前仍留在 prev,保证动作持续出队
@@ -76,6 +87,8 @@ export default class ProjectsSidebar extends View {
     this.rows = null;             // model.view 产物(T9 的数据源)
     this.error = null;            // 最近一条中文错误(侧栏顶部提示由 T9 渲染)
     this.degraded = false;        // 连续 COMMAND_RETRIES 轮失败后只读:不再写记录,采样与视图继续
+    this.hover = { project: null, session: null }; // 行内锚点悬停状态(T9 渲染态,不持 cx)
+    this.reportSeen = new Map();  // 「状态未上报」首见时刻表(行 id → epoch ms),render 随泵刷新
     this.failRounds = 0;
     this.busy = false;
     if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
@@ -329,8 +342,34 @@ export default class ProjectsSidebar extends View {
     }
   }
 
-  render() {
-    // T8 只交付观测器与数据源;项目树/会话行的渲染在 T9 接管
-    return v_flex().size_full();
+  render(cx) {
+    const t = theme();
+    // rail 判定(契约执行纪律 2):每次 render 重读 layout() 找 sidebar 的 size.px,不缓存;取不到按非 rail
+    const rail = isRail(layout());
+    const now = Date.now();
+    const staleIds = staleSessionIds(this.rows ? this.rows.sessions : null, this.reportSeen, now);
+    const opts = {
+      rail,
+      focusedSessionId: focusedSessionIdOf(this.records, focused()),
+      staleIds,
+      hover: this.hover
+    };
+    // projects.newSession(T17 controller 写):本任务只读接住(形状守卫,不炸);
+    // 菜单与打开行为归 T10/T17,这里不做动作。
+    const incoming = shared("projects.newSession");
+    const newSessionRequest =
+      incoming && typeof incoming === "object" && !Array.isArray(incoming) ? incoming : null;
+    void newSessionRequest; // T10 在此基础上弹出该项目的新建会话菜单
+    const root = v_flex().size_full().min_h(0);
+    if (this.error) {
+      // T8 交付的错误/降级提示(中文);降级只读用 blocked 色提醒,其余 dim
+      root.child(h_flex().flex_none().px(8).pt(1).items_center()
+        .child(div().min_w(0).truncate().text_size(11)
+          .text_color(this.degraded ? t.blocked : t.dim)
+          .tooltip(this.error)
+          .child(this.error)));
+    }
+    root.child(renderTree(cx, this.rows, opts));
+    return root;
   }
 }

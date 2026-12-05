@@ -74,7 +74,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 5 项
       挡谁:T9、T10、T11、T12
 
-- [ ] **T9 项目树与会话行**
+- [x] **T9 项目树与会话行**
       事项:I2
       交付:D4 的项目行/会话行可折叠、显示更多、rail、状态点;点会话聚焦终端。
       主测层:人工测试
@@ -342,3 +342,14 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     3. 本地实机必须让 `HERDR_APP_HOME` 指向与 `cli/` 同级的 `home/`(仓库 `<repo>/home` 即满足),否则观测器只读并提示
   - 待裁决(M1) | brief 第 5 节第 34 条要求「终端创建即建 shell 记录」,T8/T10 契约写「全新会话不预建记录,交给观测器自然创建」,两者方向冲突;按回退协议须用户在 T10 开工前裁决(记录创建时机影响验收项 I2-10/11 与 I1-13)
   - 遗留事项 | `herdr-app check` 会在 mod 目录再生 `gpui-kit.d.ts`(829KB),提交前已删;要在 `.gitignore` 或 T21 分发时排除,避免误入库/随包发布
+- T9 项目树与会话行 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 31% → 53%(任务后读数)
+  - 测试层:无自动化基座(契约如此);临时 harness 86 项纯逻辑断言全绿(常量逐字、rail 160 边界、两独立共享键、stale 10s、图标 tint、⑂/提亮/无动画、锚点)| 静态门 `herdr-app check home/mods/projects` exit 0| 人工 5 项待用户验证
+  - 基线:f0338bf9
+  - 评审:reviewer(独立)——Critical 0 / Important 0 / Minor 4 挂起:rail 不做显示更多截断、`项目` 标题行缺「+」入口(T10 补)、`this.hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome/chevron-*.svg` 而仓库 home 暂无该目录(T19 validateHome 纳入校验)
+  - 裁决:rail 模式不做「显示更多」截断(图标列无文字位点不开,截断会永久藏会话);不渲染无行为的「+」锚点,添加项目入口归 T10;T9 不重算标题,直接用 T8 view 的 title
+  - 变更登记:本文件新增 T9 完成块;四层文档其余部分未改
+  - 结论:
+    1. D4 视觉常量逐字落在 `rows.js` / `rail.js` / `tree.js`,项目行不显示分支,worktree 分支前 `⑂`,working 只提亮无动画
+    2. 折叠/展开是 `projects.collapsed` 与 `projects.expanded` 两个独立 shared 键,T9 不写文件
+    3. 行内「+」/「⋯」/右键/点击只留锚点,内容分别由 T10/T11/T12 接;五个 SVG 与 `src/main/agents/plugins/<id>/icon.svg` 逐字节一致且源零改
