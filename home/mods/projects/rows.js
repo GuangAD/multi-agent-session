@@ -9,6 +9,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, theme } from "herdr";
 import { agentIcon, statusDot } from "./icons.js";
+import { openAgentMenu } from "./new-session.js";
 
 // —— 视觉常量(逐字契约 tasks/T9.md 数据结构节)——
 export const ROW_H = 32;               // 项目行高
@@ -117,17 +118,18 @@ function chevron(open, t) {
 }
 
 /**
- * 行内锚点(T10/T12 落点):悬停出现的「+」与「⋯」。本任务只留可点击锚点——
- * 点击仅 stop_propagation 防误触折叠,菜单内容与行为归 T10(+/新建会话)与 T12(⋯/右键菜单)。
+ * 行内锚点:悬停出现的「+」与「⋯」。「+」在 T10 接新建会话菜单(action 由调用方给);
+ * 「⋯」仍是 T12 的「更多」菜单落点。点击一律 stop_propagation,防误触整行的折叠/切会话。
  */
-function rowAnchor(kind, id, glyph, label, t) {
+function rowAnchor(kind, id, glyph, label, t, action) {
   return div().id(`${kind}-${id}`).flex_none().px(3).rounded(4).text_size(13)
     .text_color(t.dim).cursor_pointer()
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
     .tooltip(label)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
-      cx.stop_propagation(); // T10 接「新建会话」菜单;T12 接「更多」菜单
+      cx.stop_propagation();
+      if (typeof action === "function") action(cx);
     })
     .child(glyph);
 }
@@ -168,8 +170,10 @@ export function renderProjectRow(cx, p, state, t) {
       .text_color(t.foreground)
       .child(name))
     .when(hovered && !collapsed, (el) => el
-      .child(rowAnchor("project-new", p.id, "+", "新建会话", t))
-      .child(rowAnchor("project-more", p.id, "⋯", "更多", t)))
+      .child(rowAnchor("project-new", p.id, "+", "新建会话", t, (cx) =>
+        // 行模型(ProjectRow)没有项目路径:path 留空,菜单自己经 project list 补
+        openAgentMenu({ projectId: p.id, path: "" }, cx)))
+      .child(rowAnchor("project-more", p.id, "⋯", "更多", t, null)))
     .when(collapsed, (el) => el
       .child(div().flex_none().text_size(11.5).text_color(t.dim)
         .child(String(p.count ?? 0)))

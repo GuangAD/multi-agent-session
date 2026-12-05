@@ -81,7 +81,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 5 项
       挡谁:T10、T12
 
-- [ ] **T10 新建会话菜单与 space 复用**
+- [x] **T10 新建会话菜单与 space 复用**
       事项:I2
       交付:项目行「+」弹一层 agent 菜单,数字键可选,选中即在该项目目录开终端;同项目复用同一 space。
       主测层:人工测试
@@ -354,3 +354,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. 折叠/展开是 `projects.collapsed` 与 `projects.expanded` 两个独立 shared 键,T9 不写文件
     3. 行内「+」/「⋯」/右键/点击只留锚点,内容分别由 T10/T11/T12 接;五个 SVG 与 `src/main/agents/plugins/<id>/icon.svg` 逐字节一致且源零改
 - 变更登记 | 用户 2026-12-05 裁决 T8 评审 M1:brief 第 5 节第 34/35 条(建终端即建 shell 记录、agent 接管复用)与第 53 条(全新会话不预建记录)冲突,按 34/35 执行;新增 `DECISIONS.md` J-014 取代第 53 条,brief 本轮冻结不改、门 3 收尾统一修订。同步改 `spec.md`「数据怎么进」与覆盖分布(人工 53→54)、`tasks/T10.md`(完成标准 1、处理策略、接口消费、函数注释、开发步骤 4~8、人工第 5 条)与 plan T10 人工 4→5;不回门 1(用户裁决已覆盖该冲突)
+- T10 新建会话菜单与 space 复用 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 34% → 43%(任务后读数)
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 差值(基线 61 条诊断 → 修复后 60,仅少 C1 的 `TS2304: Cannot find name 'run'`,零新增;`TS2304/TS2305` = 0)| 人工 5 项待用户验证
+  - 基线:ed1c70c5
+  - 评审:reviewer(独立)首轮 **BLOCK**:Critical 2(①`run` 未 import 使新建会话主链必然 ReferenceError 被自家 catch 吞掉;②`cx.open_dialog`/`cx.close_dialog` 属 `Window` 不在 `Context`,点「+」即 TypeError),Important 2(`tab.new` 的唯一名未清回会永久显示在标签栏;从弹层无 owner 地 spawn 可能随弹层释放被取消)。修复轮 1 全部收掉:C1 补 import、C2 改 `window.*` 且删假形参并补 `@param {Context}` 让回归可抓、I1 反查到 tab 后 `tab.rename {name:""}`、I2 改 `cx.spawn(..., {owner:null})` 先起任务再关弹层。**复审降级**:复派的 reviewer 两次超时未回(provider 侧),该轮改由 controller 自审(非独立)——已核 `run` 已 import、`window.*` 已用、`tab.rename` 在建设录之前、`owner:null` 存在、check exit 0、`TS2304/2305` = 0;独立性缺口留给门 3 终审补
+  - 裁决:`cx.open_dialog` 无 anchor 能力,菜单用 gpui-kit 原生 dialog(居中、Esc/点外关闭),放弃「锚定行内弹层」;不改 `main.js` 走 openOverlay 泵版(超 T10 文件清单且会把开终端压到 1s 采样节拍);`resolveSpace`/`openNewSession`/`openAgentMenu` 多一个 `cx` 形参(cx 只在调用栈里用,不持有,符合红线)
+  - 变更登记:本文件改 T10 人工 4→5(J-014 追加一条人工用例);`spec.md` 与 `tasks/T10.md` 已在上一提交(ed1c70c5)按 J-014 同步
+  - 结论:
+    1. `herdr-app check` 只加载与渲染视图,**不查未执行分支的标识符与 `Context` 成员**,不能当正确性证据;mod 侧核查口径 = 「临时 jsconfig + 两份 d.ts 跑 tsc,看目标类别是否 0、与基线比是否零新增」(构造方式见 `.review/T10-report.md`)
+    2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
+    3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
+  - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
