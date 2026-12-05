@@ -58,7 +58,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 10 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T7、T12
 
-- [ ] **T7 CLI 端到端验收**
+- [x] **T7 CLI 端到端验收**
       事项:I1
       交付:临时目录里跑通全链路;失败封套、stdout 纯净、并发写、损坏恢复各一条;根工程仍全绿。
       主测层:模块间集成
@@ -316,3 +316,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `worktree create|remove|list|is-root` 四 action 必填,组有多命令不会走省略 action 规则; `--project` 是 store 项目 id
     2. 删除安全链:name 白名单 → `<项目>/.worktree/` 前缀守卫 → 只删目标目录 → `rmdir` 空父目录(失败忽略);孤儿只清项目内路径
     3. git 一律 `execFile('git', args)`,stdout/stderr 同收;脏改动无 force 退 `WORKTREE_DIRTY` 并透 git 原文,强删后分支保留
+- T7 CLI 端到端验收 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 28% → 51%(任务后读数)
+  - 测试层:模块间集成 6/6 绿(真子进程黑盒:全链路、失败封套、stdout 纯净、并发写、损坏恢复、旧应用回归)| CLI 全量 92 passed| 人工 1 项(根 typecheck/test/build 由 controller 实跑)| E2E 无
+  - 根工程:typecheck/build exit 0;`pnpm test` 420 总数与迁移前一致;implementer 那次 420/420,controller 与 reviewer 复跑 417/420——3 条 ConPTY 台架因沙箱账户 `tasklist` 拒绝访问失败(单独跑同文件必红,与 T1~T6 基线相同),按环境限制采信,不计 T7 缺陷
+  - 基线:cd9094c2
+  - 评审:reviewer(独立)——Critical 0 / Important 0 / Minor 3(进程密集用例显式 60s 超时、`GIT_MISSING` 防 skip 分支未真跑、claude 桶名简化编码器前提注释),均挂起不阻断;黑盒纪律、六条覆盖、并发真并行、损坏留档逐字一致均核实
+  - 裁决:红阶段删 `cli/dist` 复现「脚本未构建」;`beforeAll` 在 `cli/` cwd 跑 `corepack pnpm -C cli build` 等价;`runCliProcess` 旁拆低层 `spawnCli` 只为断言失败路径 stdout 为空,不属于绕过进程边界
+  - 变更登记:新增 `cli/README.md`(八组命令、封套、两环境变量、构建/测试命令);仅本文件新增 T7 完成块
+  - 结论:
+    1. I1 八组命令面与封套端到端闭合,可交付给 I2 mod 经 `exec("node", [cli/dist/main.js, ...])` 调用
+    2. 根 `pnpm test` 的 3 条 ConPTY 失败是沙箱环境限制,换机正常账号可复核;不要为它改旧 `src/`
+    3. `cli/dist` 由 `.gitignore` 覆盖,T21 分发时要重新 `pnpm -C cli build` 并拷 JS 产物
