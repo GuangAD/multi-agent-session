@@ -2,6 +2,8 @@
 // 动作队列逐条换算成 soloport-cli 命令经 callCli 执行;「已退出」有 EXIT_GRACE_MS 宽限。
 // 树的渲染在 T9:本文件先把数据源(this.rows = model.view 的产物)与降级状态
 // (this.error 中文提示、this.degraded 只读)立起来,供 T9 侧栏与顶部提示消费。
+// T11 的续接回填也在这里起任务(startBackfills):open.js 续接并认领后只登记待办,
+// agent 侧的 120 秒轮询由泵 ownerless 地 spawn,不挂在点击处理器上。
 //
 // mod 纪律:不持有 cx(每个回调自带);cx.timer 只在 init() 注册;不用 setTimeout;
 // 无顶层 await;run() 恒返回 null;checking() 为真时不启动任何定时器
@@ -15,6 +17,7 @@ import { view } from "./model.js";
 import { isRail } from "./layout.js";
 import { staleSessionIds } from "./rows.js";
 import { renderTree } from "./tree.js";
+import { backfillExternal, takeBackfillJobs } from "./backfill.js";
 import {
   COMMAND_RETRIES,
   EXIT_GRACE_MS,
@@ -99,6 +102,7 @@ export default class ProjectsSidebar extends View {
     if (this.busy) return;
     this.busy = true;
     try {
+      this.startBackfills(cx);
       const raw = collectTabs(panes(), terminals(), spaces());
       // 连续两次采样一致才提交(spec 处理策略);不一致只记下样本,下一轮再看
       if (this.lastRaw !== null && sampleKey(this.lastRaw) !== sampleKey(raw)) {
@@ -157,6 +161,28 @@ export default class ProjectsSidebar extends View {
       this.error = `观测器本轮采样失败:${(error && error.message) || String(error)}`;
     } finally {
       this.busy = false;
+    }
+  }
+
+  /**
+   * 续接回填(T11):open.js 续接并认领成功后只登记待办,由泵起任务(agent 侧的 120 秒轮询不挂在
+   * 点击处理器上)。owner: null —— 任务不属于本视图,侧栏重挂也不打断已开始的回填。
+   * 降级只读(评审 I3 修复轮 1):与 runQueue 的 degraded 门同语义 —— 降级期间不起回填任务,也就不会
+   * 每 2 秒发 `record set-external`。degraded 只在重开窗口时清除,待办留着只会无界堆积,故取走并丢弃
+   * (下次续接会重新登记一条)。
+   */
+  startBackfills(cx) {
+    if (this.degraded) {
+      const dropped = takeBackfillJobs();
+      if (dropped.length > 0) {
+        console.log(`projects: 只读降级中,丢弃 ${dropped.length} 条续接回填待办`);
+      }
+      return;
+    }
+    for (const job of takeBackfillJobs()) {
+      cx.spawn(async (acx) => {
+        await backfillExternal(job.session, job.params, acx);
+      }, { owner: null });
     }
   }
 

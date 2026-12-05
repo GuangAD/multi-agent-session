@@ -10,6 +10,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, theme } from "herdr";
 import { agentIcon, statusDot } from "./icons.js";
 import { openAgentMenu } from "./new-session.js";
+import { openSessionById } from "./open.js";
 
 // —— 视觉常量(逐字契约 tasks/T9.md 数据结构节)——
 export const ROW_H = 32;               // 项目行高
@@ -183,15 +184,14 @@ export function renderProjectRow(cx, p, state, t) {
 }
 
 /**
- * 用途:渲染会话行(单行;T11 的点击接续接、T12 的右键落点)。
- * 怎么用:纯渲染;点击只留锚点(T11 接),本任务不 focus;stale 由调用方算好经 opts.stale 传入。
+ * 用途:渲染会话行(单行;T11 的点击接续接已接、T12 的右键落点)。
+ * 怎么用:纯渲染;点击走 open.js 的 openSessionById(T11),行内不读记录;stale 由调用方算好经 opts.stale 传入。
  * 出错时:不抛;title/branch 缺字段按空串。
  * 视觉(契约完成标准 2/5、D4):品牌图标 + 图标右下角状态点;上行标题 13px/600、下行分支
  * (worktree 前缀「⑂」);working 标题提亮为 theme().foreground,无转圈动画;
  * 起会话超 10 秒无状态上报 → 行内「状态未上报」小字(不自动重拉、不弹窗)。
  */
 export function renderSessionRow(cx, row, opts, t) {
-  void cx;
   const safe = row && typeof row === "object" ? row : {};
   const state = opts && typeof opts === "object" ? opts : {};
   const stale = state.stale === true;
@@ -203,8 +203,12 @@ export function renderSessionRow(cx, row, opts, t) {
   return h_flex().id(`session-${safe.id}`)
     .h(SESSION_ROW_H).pl(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(t.hover))
-    .on_click(() => {
-      // T11 接续接:聚焦活终端(pane.focus)或续接重开;本任务只留锚点
+    .on_click((_event, cx) => {
+      // T11 接续接:活会话只聚焦,否则起终端续接并认领原记录(open.js)。任务经 cx.spawn 起,
+      // 点击本身不等待;同一记录连点不额外加锁,靠观测器下一轮对账收敛。
+      cx.spawn(async (acx) => {
+        await openSessionById(safe.id, acx);
+      });
     })
     .tooltip(exited ? `${title}(已退出)` : title)
     .child(h_flex().w(18).flex_none().justify_center()

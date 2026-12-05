@@ -88,7 +88,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 5 项
       挡谁:T12
 
-- [ ] **T11 续接、聚焦与标签认领**
+- [x] **T11 续接、聚焦与标签认领**
       事项:I2
       交付:点已退出/导入会话起终端并贴标签认领;点活终端只聚焦;worktree 目录缺失回退。
       主测层:人工测试
@@ -368,3 +368,14 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
 - 暂停点 | 2026-12-05 用户要求暂停(完成 T10 后)。已完成 T1~T10,HEAD 见 `git log`;下一步 T11(续接、聚焦与标签认领),依赖 T8 的 `callCli`/观测器、T5 的 `resume`、T2 的 `record claim|bind-terminal|set-external`、T3 的 `scan --project <绝对路径>`;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
 - 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接
+- T11 续接、聚焦与标签认领 | 完成 | commit 待回填
+  - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
+  - 基线:7d6f03f6
+  - 评审:reviewer(独立)——首轮 0 Critical / 4 Important / 7 Minor,四条都收:①同一记录被两条 tab 贴同一标签会让观测器每轮交替 adopt、1Hz 写记录(实测复现),已加 `opening` in-flight 与「已有活终端/别的 tab 持标签则只 `terminal.show` 聚焦」;②回填资格锁命中即丢待办会漏回填甚至串写,已改按 `sessionId` 排队 + 并发上限等待 + `taken` 去重;③回填绕过 T8 降级只读,已加 `degraded` 门;④`activityAt` 全缺时「任取一条」会写错对话,已改为不写回只记日志。范围复审判「闭合」。挂起:P2 降级前已 spawn 的回填有 120s 尾巴、`taken` 只增不减、日志措辞过宽;Minor M1~M7 未动
+  - 裁决:`scan --project` 用**实际续接目录**(worktree 会话才与项目目录不同);worktree 存在性用 `worktree list` 的 `dirExists` 而不是 `is-root`;`openSession` 扩参 `(s, ctx, cx)` 并返回 `{focused, folder, fallback}`,另加 `openSessionById` 给 `rows.js` 点击;回填任务由 `main.js` 泵 ownerless spawn(`backfill.js` 多 `queueBackfill`/`takeBackfillJobs` 两个导出);`tree.js` 未改(会话行点击在 `rows.js` 已够)
+  - 变更登记:本文件新增 T11 完成块;四层文档其余部分未改
+  - 结论:
+    1. 活会话判据必须是「`terminalId` 仍在 `terminals()` 且该 tab 的 pane `app` 非空」,否则重启后的干净 shell 会被当成活会话
+    2. 认领链固定顺序:反查 tab → `tab.rename {name:""}` 清唯一名 → `hc` 贴 `soloport.session=<id>` → `record claim`;贴标签前必须先查「是否已有别的活终端持有该标签」,否则观测器来回震荡
+    3. 回填宁可不写也不写错:候选缺 `activityAt`、早于启动时间、已被别的记录认领、本轮已挑走,任一命中都不写回
