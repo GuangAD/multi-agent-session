@@ -127,7 +127,9 @@ flowchart LR
 | `projects.openSession` | 聚焦活终端或续接并贴认领标签 | 侧栏 | 侧栏 mod(T11) | 是 | 否 |
 | `panels.location` | 聚焦 pane cwd → focused → space.folder | Files/Changes 两部件 | 面板 mod(T13) | 是 | 否 |
 | `panels.renderPreview` | 文件内容按扩展名分流渲染 | Files 与 Changes 文件视图 | 面板 mod(T13) | 是 | 否 |
+| `panels.primePreview` | 预览保留态预热(按路径 + 内容缓存) | Files 与 Changes 的文件视图 | 面板 mod(T13) | 是 | 是:模块级缓存 |
 | `panels.refresh` / `panels.stageFile` | diff 列表刷新与逐文件操作 | Changes | 面板 mod(T14) | 是 | 否 |
+| `panels.openInVSCode` | 用 VS Code 打开文件并定位到行列 | Files 与 Changes 的「VS Code 打开」 | 面板 mod(T13) | 是 | 否 |
 | `agents.renderAgentRow` | 程序图标 + 叠加状态点 | 布局 | Agents mod(T15) | 否 | 否 |
 | `settings.renderThemeCard` | 主题卡与写入 `app.theme` | 设置弹窗 | 设置弹窗(T16) | 否 | 否 |
 | `chrome.requestClose` | 关闭前查活终端数并确认 | 标题栏 | 标题栏(T17) | 是 | 否 |
@@ -231,6 +233,16 @@ interface CliAgent {
   resumeArgv?: (ref: { id?: string }) => string[] | null
 }
 interface ImportCandidate { externalSessionId: string; externalTitle?: string; filePath?: string; cwd: string; activityAt?: string }
+```
+
+**面板视图模型**(mod 内,不落盘;Files 与 Changes 共用):
+
+```ts
+interface PanelLocation { cwd: string | null; on: string | null; space: string | null }
+interface Entry { name: string; dir: boolean }
+interface ChangeFile { path: string; status: 'M' | 'A' | 'D' | 'U'; fresh: boolean; add: number; del: number; staged: boolean }
+interface DiffRow { kind: '+' | '-' | '@' | ' ' | ''; number?: number; text: string }
+// 不变量:一次最多保留 500 条/目录、5000 条总数;'.git' 永不列出;预览文本上限 400KB,超出截断并加一行说明
 ```
 
 **观测器视图模型**(mod 内,不落盘):

@@ -86,3 +86,9 @@
 - 状态:有效 · 2026-12-05 · 来源:用户裁决(T8 评审发现 brief 第 5 节第 34/35 条与第 53 条冲突)
 - 判断:在项目目录新建终端后,先用唯一名反查到新 tab 的 terminal 地址,立刻经 CLI `session create --project <id>` 建一条 `agentId:null`、`state:live` 的 shell 记录,并 `record claim --id --terminal <terminal>` 绑定;观测器首次识别到 agent 时用 `record set-agent` / `set-external` 更新这条记录,不新建。项目外空终端仍按 brief 第 5 节第 38 条不显示。此判断取代 brief 第 5 节第 53 条「全新会话不登记记录,由观测器自然创建」。brief 本轮冻结不改,门 3 收尾时统一修订该条。
 - 波及:T10 新建会话菜单与 T8 观测器的接管分支;I2 第 10/11 条与 I1 第 13 条验收;空终端会占用一条 shell 行,靠项目归属过滤与退出态收口,不引入保留上限。
+
+## J-015 mod 侧图片预览先把文件拷进应用目录
+
+- 状态:有效 · 2026-12-05 · 来源:T13 实现与评审(`.reference/herdr-app-0.1.17` 的 `vendor/gpui-kit/crates/shell/src/assets.rs`、`vendor/gpui-pre/src/elements/img.rs`)
+- 判断:herdr 的 `image()` / `svg()` 只读**应用目录**(`appHome()`)内的资源,`AppAssets` 对绝对路径与 `..` 一律拒绝,Windows 盘符还会先被 `ImageSource::from` 当成 URI。要显示用户目录里的图片,必须先把它拷进 `appHome()` 下的缓存目录,再用相对路径渲染;缓存文件名带序号(gpui 的图片缓存以资源路径为键,同名会一直显示旧图),写盘前判 `checking()`,`herdr-app check` 里不写。缓存是应用自有产物:不清用户文件,不用它承载任何记录。
+- 波及:Files 面板的图片预览与缓存目录 `soloport-preview/`(T13);将来任何要显示用户图片的 mod;T21 分发不得把该缓存目录打进包,`validateHome` 也不必校验它。

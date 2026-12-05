@@ -102,7 +102,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 5 项
       挡谁:无
 
-- [ ] **T13 Files 面板**
+- [x] **T13 Files 面板**
       事项:I2
       交付:树可展开,点文件进预览(代码/markdown/图片),VS Code 打开,返回。
       主测层:人工测试
@@ -195,6 +195,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - `CONTEXT.md` 的「标签页」与「回填」词条描述的是 Electron 实现,等 T8 与 T12 落地后按实况改写(不在本期任务里,做完 T12 补)。
 - ADR-0007(hook 通道)的取代时机没有归属:旧 Electron 实现按非目标第 7 条冻结不删,hook 代码仍在 `src/`。取代动作与删旧实现同一件事,等本期交付后在「删除旧实现」的独立需求里做,届时 ADR-0007 标「已被 0011 取代」。
 - 终端字体的产品默认值没有落点:旧应用的 14px / 字重 300 / 行高 1.0 / 默认回退链由 herdr 原生 Settings 承接,随包 `settings.json` 未预置。要定就先读 herdr `settings.json` 的真实键名(`font_family` 等),属观感层面,留到 T19 落地时一并决定。
+- 「在 Changes 中查看」入口取消(T13 裁决):文件预览只提供「VS Code 打开」,Changes 侧由 T14 的「查看文件」承担,不再单独设入口。
 
 ## 开发记录
 
@@ -366,9 +367,9 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
-- 暂停点 | 2026-12-05 首次暂停(完成 T10)。之后完成 T11、T12;当前进度 T1~T12 全部完成,下一步 T13(Files 面板),依赖 T8 的 `callCli`/观测器、T5 的 `resume`、T2 的 `record claim|bind-terminal|set-external`、T3 的 `scan --project <绝对路径>`;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
-- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接
-- T11 续接、聚焦与标签认领 | 完成 | commit 待回填
+- 暂停点 | 2026-12-05 首次暂停(完成 T10),之后完成 T11、T12、T13;当前进度 T1~T13 全部完成,下一步 T14(Changes 面板),依赖 T13 的 `location`/`renderPreview`/`primePreview`/`openInVSCode` 与 T8 的 `callCli`/降级只读;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`,提交前删;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`
+- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败
+- T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
   - 基线:7d6f03f6
@@ -390,3 +391,14 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `<mod>.<command>` 只回命令名,任何「需要用户输入文本」的流程都不能靠 confirm/prompt 回传,要么自绘弹层(见 `rename-dialog.js`)要么把文本写进 `shared(PENDING_KEY)` 后自己取
     2. 弹层必须「先取数据再 `window.open_dialog`」;`cx.notify()` 只重绘本视图,弹层不会跟着刷新
     3. 破坏性操作三条链固定:删会话 = kill → `worktree remove` → `session remove`;移除项目 = 先 kill 其下活终端 → `project remove`;建 worktree 会话 = `is-root` → 自绘对话框(名称与起点分支均必填)→ 创建中禁用 → `tab.new` + T11 认领链
+- T13 Files 面板 | 完成 | commit 待回填
+  - 实现者:subagent(worker, magpie/workbuddy/deepseek-v4.1-flash)| 上下文 51% → 待读
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/soloport-panels` exit 0 + 新目录 tsc 16 条诊断全为 `TS2345`(`theme()` 颜色类型噪音,`TS2304/2305` = 0,类别集与 projects 基线同)+ herdr 符号导入审计 clean | 人工 4 项待实机(T20 布局接入后才有面板入口)
+  - 基线:b94dbef3
+  - 评审:reviewer(独立)——Critical 0 / Important 1 / Minor 8。Important 1:`renderPreview` 的 Editor 保留态不能在渲染相位建(宿主 `refuse_creation_in_render`),原写法「未命中在 render 里补建」必然落空,而 T14 直接消费会静默丢语法高亮 → 处置:spec 契约表补 `panels.primePreview` 与 `panels.openInVSCode`,T13/T14 契约写明「首次渲染前必须预热」,`files-preview.js` 头部注释改成事实。Minor 收 6 条(上下文切换补 `watchFolder` 取消、列目录错误去掉 `Error:` 前缀、图片过大/拷贝失败改专属说明行、预览编辑器跟 `settings()` 的字号字体、`primePreview` 注释改指新契约、撤销「未命中补建」的说法);挂起 2 条见挂起清单
+  - 裁决(controller 修复轮,在 implementer 报告之后):①herdr 的 `image()` 只读应用目录,本地图片先拷进 `appHome()/soloport-preview/` 再按相对路径渲染(登记 J-015),`renderPreview` 同时改为 error 优先于扩展名分流;②「在 Changes 中查看」不设入口(单独交付时是死按钮),Changes 侧由 T14 的「查看文件」承担;③`T13.md` 涉及文件补 `jsconfig.json` 与 4 个从出厂 `mods/files/` 拷入的 svg,spec 数据结构补「面板视图模型」4 个类型(原契约指向的 spec 节原先为空)
+  - 变更登记:spec.md(模块契约表 +2 行、数据结构 +「面板视图模型」块)、tasks/T13.md(生产清单 +`primePreview`、函数节 +`primePreview`、涉及文件 +`jsconfig.json`/4 svg、步骤 5 收窄)、tasks/T14.md(消费清单与步骤 5 +`primePreview`)、DECISIONS.md(新增 J-015)、本文件;brief.md 未改
+  - 结论:
+    1. `image()` / `svg()` 只认应用目录内的相对路径(`AppAssets` 拒绝对路径与 `..`,Windows 盘符还会先被当成 URI);要显示用户图片必须先拷进 `appHome()`,且文件名带序号,gpui 的图片缓存以资源路径为键
+    2. 预览保留态(`EditorState`)只能在任务里建:渲染相位建态被宿主抛掉,`primePreview` 已是契约接口,T14 首次渲染前必须先调它,否则静默退成无高亮纯文本
+    3. 面板不夺终端键盘焦点靠「不建 Input / 不取 focus_handle」;`Editor` 预览点左键会聚焦(宿主行为,出厂 files 同款),实机判是否影响终端输入
