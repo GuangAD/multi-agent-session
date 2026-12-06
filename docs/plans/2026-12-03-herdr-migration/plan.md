@@ -565,14 +565,14 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. herdr 的布局只在 `shared("layout")` 里选,缺省是出厂 `main`;任何「首启即产品布局」都靠随包 `shared.json` 预置,别再试着覆盖 `layouts/main.json`(出厂布局每次启动被重写)
     2. 往 `settings.json` 里写 Windows 路径一律要 JSON 双反斜杠;安装器侧的路径来自 `$INSTDIR` 运行时值,必须先转义。`validate-home` 只能查已落盘的文件,安装期产物要用「装到临时目录再校验」这条路验
     3. 校验口径补齐后,`settings.error` 是否出现是安装冒烟最灵敏的信号(herdr 会把被拒收的原因写在该文件里)
-- T25 projects 弹层改 openOverlay | 完成 | commit 待回填(下一条 docs 提交)
+- T25 projects 弹层改 openOverlay | 完成 | commit a4918a6a
   - 症状(用户 2026-12-06 真机):点项目行「+」「⋯」与右键菜单没有任何反应
   - 根因(真机探针证实):`window.open_dialog` 在 mod 沙箱里是**存在但不生效**的函数——调用不抛错、不画任何东西、`herdr-app status` 的 `overlays` 与 `errors` 都空;同一探针里 `openOverlay({ mod: "soloport-settings", ... })` 立刻渲染出设置弹窗。T10/T12 的弹层因此全部是死入口
   - 修复:六个弹层改为「自己的 mod 作为 overlay」——`main.js` 的 `init(props, cx)` 按 `props().menu` / `props().dialog` 分派建视图状态,`render` 按 props 分派渲染;菜单 `kind:"popup"` + `frame:"none"`(不让宿主框与自绘框叠两层),确认/重命名/建 worktree `kind:"dialog"` + `modal:true`;关闭只关自己那层
   - 证据:`grep open_dialog` 在 `home/mods/projects/*.js` 归零;`herdr-app check home/mods/projects` exit 0 零告警;目录 tsc 与基线 60 条逐条一致(`TS2304/2305` = 0);controller 真机探针逐张截图:agent 菜单(9 行、已装在前带数字键、未装灰显)、项目菜单(7 项 + 分隔线 + 移除项目)、删除确认(标题/说明/取消/确认)、重命名(预填并全选)全部正常
   - 基线:c82d5bfb(工作区)
   - 评审:自审(非独立) + 真机截图验收(实现由 implementer subagent 完成,报告 `.review/T25-report.md`)
-- T26 panels 弹层改 openOverlay + 弹层健壮性 | 完成 | commit 待回填(同上)
+- T26 panels 弹层改 openOverlay + 弹层健壮性 | 完成 | commit a4918a6a
   - 修复:`soloport-panels` 的丢弃确认 / 分支切换 / 新建分支三处弹层同样改 `openOverlay`(props:`{dialog:"discard",path}` / `{dialog:"branch",current}` / `{dialog:"new-branch"}`),`open_dialog` 归零
   - 真机探针发现并修掉两个新问题:①分支列表读失败时原实现直接关层(表现为"点了没反应"),改成保留弹层并在列表区显示 git 原文;②弹层 `init` 里 `location()` 可能还没拿到 spaces/panes(cwd 为 null),git 于是在应用目录里跑并报 `not a git repository` → 改成在任务里重试到有目录为止,仍为空则提示「未选择目录」
   - 证据:截图确认新建分支(输入框 + 取消/新建)、分支切换(搜索框 + 分支列表,当前分支标「当前」)正常;`herdr-app check home/mods/soloport-panels` exit 0;`corepack pnpm -C cli test` 102 passed、根 `pnpm test` 420 passed、`pnpm typecheck` exit 0;重打 `dist/Soloport-Setup-0.1.0.exe`
