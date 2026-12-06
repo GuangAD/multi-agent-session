@@ -123,7 +123,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 2 项
       挡谁:无
 
-- [ ] **T16 设置弹窗**
+- [x] **T16 设置弹窗**
       事项:I2
       交付:齿轮打开弹窗,9 套主题卡即时生效并持久,产品设置可改可存。
       主测层:人工测试
@@ -367,8 +367,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
-- 暂停点 | 2026-12-05 首次暂停(完成 T10),之后完成 T11~T15;当前进度 T1~T15 全部完成,下一步 T16(设置弹窗),只依赖 CLI 的 `settings get|set` 与 `theme()`/`themes()`,无跨任务新接口;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除),提交前别 add;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`;④弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它
-- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费
+- 暂停点 | 2026-12-05 首次暂停(完成 T10),之后完成 T11~T16;当前进度 T1~T16 全部完成,下一步 T17(命令接收器与自绘标题栏),依赖 T17 自己的零尺寸 controller mod 与 `projects.newSession` 共享键(T10 已留钩子)、`window.close`/活终端数;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除),提交前别 add;③实现者模型统一用 `magpie/workbuddy/deepseek-v4.1-flash`;④弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它
+- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费;T16:rail 形态没有设置入口(空态与标题行各有一处)、`DEFAULT_THEME` 兜底会把 `github-dark` 卡画成已选中、5 色横条第 3/5 格同色(accent 即 ansi4,契约所定)、两控件并发写的回包可能闪一次旧值、自绘控件无 a11y 语义、`cli.js` 双副本有漂移风险
 - T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
@@ -414,7 +414,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 弹层方法只在**全局** `window` 上:从 herdr 导入 `window` 会遮蔽它——读数用别名 `windowInfo()`、弹层用 `globalThis.window`;桩宿主必须照宿主真实形状写,否则自检会放过这类错误
     2. 面板三类写操作(stage/unstage/commit)用 `busy`/`committing` 互斥,写操作期间定时器不发 `git status`;`git status --porcelain -z` + `diff --numstat -z` 覆盖 `MM`、纯暂存、`??`、无 HEAD 四种形状
     3. 未跟踪文件没有 `+/−` 计数(蓝本靠打开文件回写),纯暂存文件的「丢弃」是静默 no-op(`restore` 对索引区无动作)
-- T15 Agents 区 | 完成 | commit 待回填
+- T15 Agents 区 | 完成 | commit b2d30af4
   - 实现者:subagent(worker, magpie/workbuddy/deepseek-v4.1-flash)| 上下文 26% → 待读
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check` exit 0 + 新目录 tsc **0 条诊断** + herdr 符号导入审计 clean + 桩宿主 harness 50 条断言全绿(controller 复跑)| 人工 2 项待实机(T20 布局接入后)
   - 基线:6b364f39
@@ -426,3 +426,15 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 跨 mod 生产面只有整块 `View`:herdr 不支持跨 mod import,`renderAgentRow`/`statusDot` 只在本 mod 内消费(T20 只能挂载 View,不能 import)
     2. 折叠态一律写显式布尔(不删键):共享键里的「展开」必须是 `false`,删键会被布局默认值重新接管
     3. live 数据(agents/terminals/focus/shared)变化时宿主会重跑 `render`,不需要自己注册 timer 轮询
+- T16 设置弹窗 | 完成 | commit 待回填
+  - 实现者:subagent(worker, magpie/workbuddy/deepseek-v4.1-flash)| 上下文 32% → 待读
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check` exit 0(settings 与 projects 两个 mod 各一次)+ 新目录 tsc **0 条诊断** + projects 全量仍是基线 60 条(类别集逐类相同)+ 桩宿主 harness 20 条断言全绿(controller 复跑)| 人工 2 项待实机(T19 的主题文件就位后)
+  - 基线:b2d30af4
+  - 评审:reviewer(独立)——规格符合 ✅ / 代码质量通过,但点出 2 条 Important:①**外观固定的窗口下 3 张浅色主题卡点了是静默空操作**(`app.theme` 只写当前外观那一半,出厂 UI 靠过滤规避)②设置入口只在「有项目且非 rail」时存在,空库首启没有入口(I3.1 的验收场景)。修复轮 1 全收:浅色卡按 `settings().dark` 灰显并挡点击、空态把齿轮与「+ 添加项目」放同一排;另收 3 条 Minor(单键回写避免另一控件的乐观值闪回、`knownAgents()` 失败且缓存为空时不再说「取自上次缓存」、持久化落点注释改对),spec 共享键 `projects.agents` 的「谁读」补上设置弹窗
+  - 反向验证(Important ①):桩 harness 里「点主题卡」改成点明暗相符的卡,并新增「深色外观下点浅色卡不写 app.theme」断言;把判据临时改成取反(`light !== dark`)→ 3 条断言转红;改回 `light === dark` → 20 条全绿
+  - 裁决:①**主题持久化只走 `run("app.theme")`,不写 CLI `settings set appTheme`**(CLI 只认两键,不改 `cli/`);②弹窗做成 overlay mod,`openOverlay({mod,kind:'dialog',width:520,height:420})`,关闭 `closeOverlay(props().overlay)`,Esc 归宿主;③齿轮落 `projects/tree.js` 的标题行 + 空态各一处(rail 形态没有标题行,登记为挂起);④`cli.js` 照 §check 的先例整份拷入并剪裁(跨 mod 不能 import);⑤下拉与开关自绘(与出厂自绘开关同视觉),不用 gpui-kit 的 `Select`/`Switch`
+  - 变更登记:改过 `tasks/T16.md`(涉及文件 +`cli.js`/`jsconfig.json`、处理策略与不变量按裁决改写)、`spec.md`(共享键 `projects.agents` 的读方)、本文件;brief.md 未改(第 6 节第 1 条:本期未追加产品设置字段)
+  - 结论:
+    1. `app.theme` 按明暗分槽写:异明暗的主题卡必须灰显挡点击,否则是静默空操作;当前主题名读 `settings().theme`
+    2. 产品设置只有两键(`defaultAgentId` / `closePromptDismissed`),写回只回写自己那一键,避免另一控件的乐观值被整份回包盖回去
+    3. 入口可达性要看「最干净的场景」:空库首启、rail 形态、非仓库目录各走一遍,别只在有数据时验证

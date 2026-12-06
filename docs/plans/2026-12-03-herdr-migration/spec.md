@@ -296,7 +296,7 @@ interface AgentRowView {
 | `soloport.selectedProject` | `string \| null` | 侧栏 | 侧栏、controller |
 | `projects.collapsed` | `Record<string, boolean>` | 侧栏 | 侧栏 |
 | `projects.expanded` | `Record<string, boolean>` | 侧栏 | 侧栏 |
-| `projects.agents` | `KnownAgent[]` | 侧栏 | 侧栏(缓存先用旧值) |
+| `projects.agents` | `KnownAgent[]` | 侧栏 | 侧栏(缓存先用旧值)、设置弹窗(仅作 `knownAgents()` 失败时的下拉回退) |
 | `projects.newSession` | `{ projectId, at } \| null` | controller、侧栏 | 侧栏 |
 | `soloport.closePrompt` | `{ count, dismissed }` | 标题栏 | 标题栏 |
 | `agents.collapsed` | `{ groups: Record<string, boolean>; helpers: Record<string, boolean> }` | Agents 区 | Agents 区 |

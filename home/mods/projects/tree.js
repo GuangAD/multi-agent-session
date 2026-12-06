@@ -1,10 +1,10 @@
 // 树组装(T9):renderTree 把 model.view(T8)的行模型渲染成侧栏「项目」区。
-// spec 模块契约 projects.renderTree 的生产面:标题行「项目」+ 项目数 + 项目块列表(rail 分派);
+// spec 模块契约 projects.renderTree 的生产面:标题行「项目」+ 项目数 + 设置齿轮(T16)+ 项目块列表(rail 分派);
 // 空态中文(契约:记录为空给中文空态);折叠/展开的读写都在 rows.js 的 renderProject 内
 // (契约 renderProject 注释:「折叠与展开只读 shared,点击时 setShared」),本文件只组装。
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { openOverlay, theme } from "herdr";
 import { addProject } from "./add-project.js";
 import { renderProject, PROJECT_GAP } from "./rows.js";
 import { renderRailProject } from "./rail.js";
@@ -28,6 +28,26 @@ function addProjectButton(t, label) {
 }
 
 /**
+ * 设置入口(T16 契约完成标准 1:项目区标题行的齿轮打开弹窗)。
+ * 不改行高:齿轮是与「+」同高(24px)的 24px 方块,标题行本身仍是 h(28);「+」原样留着。
+ * Why openOverlay 而不是 run("mod.open"):弹窗的尺寸与种类由 T16 决策 2 钉在
+ * openOverlay({ mod, kind, width, height }) 上;herdr 不支持跨 mod 导入,这份 spec 与
+ * home/mods/soloport-settings/main.js 的 openSettings() 是同一份,改一处要两处对齐。
+ * Why on_click:只有指针按下才开弹层,不抢终端键盘焦点(任务硬约束)。
+ */
+function settingsButton(t) {
+  return h_flex().id("projects-settings").flex_none().h(24).w(24)
+    .items_center().justify_center().rounded(6).text_size(13)
+    .text_color(t.dim).cursor_pointer()
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .tooltip("设置")
+    .on_click(() => {
+      openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 420 });
+    })
+    .child("⚙");
+}
+
+/**
  * 用途:渲染整棵项目树(spec 模块契约 projects.renderTree)。
  * 怎么用:main.js 每次 render 调用;data 是 model.view 的 {projects, sessions};
  * opts:{ rail, focusedSessionId, staleIds, hover }(main.js 每帧算好的展示性读数)。
@@ -45,7 +65,10 @@ export function renderTree(cx, data, opts) {
     return v_flex().size_full().px(8).pt(12).gap(8)
       .child(div().text_size(11.5).text_color(t.dim)
         .child("还没有项目。点「+」添加一个项目目录,或在项目目录的终端里跑起 agent 自动登记到这里。"))
-      .child(addProjectButton(t, "+ 添加项目"));
+      // 空库首启也要有设置入口(I3.1 的验收场景就是干净首启):齿轮与「+ 添加项目」同一排
+      .child(h_flex().gap(6).items_center()
+        .child(addProjectButton(t, "+ 添加项目"))
+        .child(settingsButton(t)));
   }
   const wrap = v_flex().size_full().min_h(0);
   if (!rail) {
@@ -54,6 +77,7 @@ export function renderTree(cx, data, opts) {
       .child("项目")
       .child(div().opacity(0.8).child(String(projects.length)))
       .child(div().flex_1())
+      .child(settingsButton(t))
       .child(addProjectButton(t, "+")));
   }
   wrap.child(v_flex().id("projects-scroll").flex_1().min_h(0)
