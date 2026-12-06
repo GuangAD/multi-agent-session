@@ -181,6 +181,13 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 1 条(既有用例改期望)/ 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T22(必须在发行冒烟前落地)
 
+- [x] **T24 首启布局与安装期 settings 转义修复**
+      事项:I3
+      交付:随包 `shared.json` 预置 `layout: "soloport"`(首启即产品布局);安装器改写 `settings.json` 的 `core` 时把 `$INSTDIR` 转成 JSON 双反斜杠形态;`validate-home` 增 `layout` 断言(1 条守卫)。
+      主测层:模块内单测
+      测试层:模块内单测 1 条(守卫,`validate.test.ts` 现共 10)/ 模块间集成 0 条 / E2E 0 条 / 人工 1 项(controller 实装验证)
+      挡谁:无(T22 冒烟的前置修复)
+
 ## 依赖
 
 事项内:`T1 → T2 → T3 → T4 → T5 → T6 → T7` 串行;`T8 → T9 → T10 → T11 → T12`,T13~T18 只依赖 T12 的菜单样式惯例,按串行纪律排在后面。
@@ -530,3 +537,17 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
   - 结论:
     1. 旧版数据与 Electron 缓存原样留在 `%APPDATA%\soloport`(另有 `.tmp/t22-backup/` 备份);新 CLI 与安装器一切路径以 `%APPDATA%\soloport-cli` 为准
     2. 将来若要「迁移旧数据」必须单开任务做显式转换:两边共用同一个 `store.json` 会互相覆盖字段(旧版有 `externalFilePath` 与整组 Electron 设置,新 CLI 写回时会丢掉)
+- T24 首启布局与安装期 settings 转义修复 | 完成 | commit 待回填(下一条 docs 提交)
+  - 实现者:controller 自己写(缺陷修复:两处根因 + 一条守卫用例,先红后绿)
+  - 症状(用户 2026-12-06 实测):装完启动显示 herdr 出厂界面与出厂布局,窗口标题仍是 herdr
+  - 根因 1:安装器改写 `home/settings.json` 的 `core` 时把 `$INSTDIR` 的**单反斜杠**原样写进 JSON(字面 `\\bin\\` 仍是双反斜杠),文件因此含非法转义 `\U`;herdr 整份拒收并写下 `home/settings.error`:`settings.json was not applied: invalid escape at line 20 column 15` → `core`/`theme`/`zoom` 全部未生效
+  - 根因 2:herdr 的布局缺省固定为出厂 `main`,随包 `shared.json` 里写的是 `"layout": "main"`,产品布局 `soloport.json` 从未被选中 → 侧栏是出厂 spaces
+  - 修复:`.nsi` 安装段先用 `${StrRep} $5 "$INSTDIR" "\" "\\"` 把安装路径转成 JSON 双反斜杠再拼 `\\bin\\hc.exe`(删掉编译期 `INSTALL_CORE`);`home/shared.json` 改 `"layout": "soloport"`;`validate.ts` 的 `checkShared` 增 `layout` 必须为 `soloport` 的断言,并加 1 条守卫用例(改期望后 1 failed → 加断言 → 10 passed)
+  - 证据:`corepack pnpm -C cli test` 102 passed;根 `corepack pnpm test` 420 passed;`pnpm typecheck` exit 0;`settings validate-home --dir home` exit 0;重建 dist + Setup.exe 后**静默实装到** `C:\Temp\soloport-smoke`:`home/settings.json` 的 `core` = `C:\\Temp\\soloport-smoke\\bin\\hc.exe`(JSON 可解析、文件存在)、`shared.json` 的 `layout` = `soloport`、对安装副本跑 `settings validate-home` exit 0、无 `settings.error`;启动后 `herdr-app status` 输出 `"layout": "soloport"`、`errors: []`,截图确认自绘标题栏「Soloport」、侧栏项目空态(「添加项目」+ 齿轮)、只有一组窗口按钮、Files/Changes 与底部 Agents 占位都对;验完卸载临时安装并清掉用户机上那份坏安装(残留的 `hc.exe` 核心进程先 kill 再删目录),`%APPDATA%\soloport` 与用户自己的 Herdr 会话未受影响
+  - 基线:c82d5bfb
+  - 评审:自审(非独立)——两处安装期/首启缺陷 + 1 条守卫;派 reviewer 的成本高于本改动,但要按 T22 实装结果兜底
+  - 变更登记:改过 `installer/soloport.nsi`、`scripts/make-installer.mjs`(去掉 `INSTALL_CORE` 传参)、`home/shared.json`、`cli/src/home-config/validate.ts`、`cli/src/home-config/validate.test.ts`、`spec.md`(安装器段 + 共享键表 `layout` 行)、`tasks/T19.md`(shared.json 预置项)、`tasks/T21.md`(不变量补转义要求并修正错挂的 J-016 引用);`brief.md` 未改
+  - 结论:
+    1. herdr 的布局只在 `shared("layout")` 里选,缺省是出厂 `main`;任何「首启即产品布局」都靠随包 `shared.json` 预置,别再试着覆盖 `layouts/main.json`(出厂布局每次启动被重写)
+    2. 往 `settings.json` 里写 Windows 路径一律要 JSON 双反斜杠;安装器侧的路径来自 `$INSTDIR` 运行时值,必须先转义。`validate-home` 只能查已落盘的文件,安装期产物要用「装到临时目录再校验」这条路验
+    3. 校验口径补齐后,`settings.error` 是否出现是安装冒烟最灵敏的信号(herdr 会把被拒收的原因写在该文件里)

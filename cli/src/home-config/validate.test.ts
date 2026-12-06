@@ -41,7 +41,7 @@ function themeFile(): Record<string, unknown> {
 function makeHome(): string {
   const dir = mkdtempSync(join(tmpdir(), 'soloport-home-'))
   writeJson(dir, 'settings.json', { core: '${HC}', appearance: 'dark', theme: 'github-dark' })
-  writeJson(dir, 'shared.json', { 'workspace.panels': ['files', 'changes'], 'frame.welcomed': 'finished' })
+  writeJson(dir, 'shared.json', { layout: 'soloport', 'workspace.panels': ['files', 'changes'], 'frame.welcomed': 'finished' })
   writeJson(dir, 'keys.json', { global: { 'ctrl-n': 'soloport-controller.ctrl-n' } })
   writeJson(dir, 'programs.json', { programs: { pi: { tint: false } } })
   mkdirSync(join(dir, 'themes'))
@@ -164,6 +164,20 @@ describe('validateHome', () => {
     expect(report.errors.some((e) => e.file === 'themes/github-dark.json' && e.field === 'ansi')).toBe(true)
     expect(reportErrors(report)).toContain('ansi')
   })
+  it('shared.json 的 layout 不是 soloport:失败且错误指出 layout(T22 首启守卫)', async () => {
+    homeDir = makeHome()
+    const sharedPath = join(homeDir, 'shared.json')
+    const shared = JSON.parse(readFileSync(sharedPath, 'utf8')) as Record<string, unknown>
+    shared['layout'] = 'main'
+    writeFileSync(sharedPath, JSON.stringify(shared), 'utf8')
+    const { validateHome } = await import('./validate.js')
+
+    // 期望值来源:T20 完成标准 1(产品布局 soloport 生效)+ T22 首启验收;缺这键时 herdr 会停在出厂 main
+    const report = await validateHome(homeDir)
+    expect(report.ok).toBe(false)
+    expect(report.errors.some((e) => e.file === 'shared.json' && e.field === 'layout')).toBe(true)
+  })
+
   it('settings.json 缺 theme:失败且错误指出 theme(Critical 修复守卫)', async () => {
     homeDir = makeHome()
     const settingsPath = join(homeDir, 'settings.json')

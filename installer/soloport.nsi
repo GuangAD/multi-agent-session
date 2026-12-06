@@ -28,13 +28,10 @@ ${StrRep}
 !ifndef OUT_FILE
   !error "OUT_FILE 未定义:请经 scripts/make-installer.mjs 编译"
 !endif
-; 安装段要改写 settings.json 的 core:DEV_CORE 是组装机上的绝对路径(JSON 转义形态),
-; INSTALL_CORE 是安装时才展开的 $INSTDIR 版本。两者都由 make-installer.mjs 预先转义。
+; 安装段要改写 settings.json 的 core:DEV_CORE 是组装机上的绝对路径(JSON 双反斜杠形态),
+; 安装目录的值由 $INSTDIR 在安装时现算并同样转义(见下面的 StrRep)。
 !ifndef DEV_CORE
   !error "DEV_CORE 未定义:请经 scripts/make-installer.mjs 编译"
-!endif
-!ifndef INSTALL_CORE
-  !error "INSTALL_CORE 未定义:请经 scripts/make-installer.mjs 编译"
 !endif
 
 Name "Soloport"
@@ -77,6 +74,11 @@ Section "Soloport" SecMain
   ; 会跑去开发目录找 hc.exe。这里逐行重写该文件;core 值在 JSON 里是双反斜杠形态,
   ; DEV_CORE / INSTALL_CORE 由 make-installer.mjs 预先用 JSON.stringify 转义好。
   ; settings.json 是纯 ASCII,FileRead/FileWrite 不涉及编码转换。
+  ; $INSTDIR 是运行时值(单反斜杠),写进 JSON 前必须转成双反斜杠,否则 herdr 会以
+  ; 「settings.json was not applied: invalid escape」整份拒收(T22 实测)。
+  ${StrRep} $5 "$INSTDIR" "\" "\\"
+  StrCpy $6 "$5\\bin\\hc.exe"
+
   StrCpy $3 0
   ClearErrors
   FileOpen $0 "$INSTDIR\home\settings.json" r
@@ -100,7 +102,7 @@ Section "Soloport" SecMain
     ${StrRep} $2 "$2" "$\r$\n" ""
     ${StrRep} $2 "$2" "$\n" ""
     StrCpy $4 "$2"
-    ${StrRep} $2 "$2" "${DEV_CORE}" "${INSTALL_CORE}"
+    ${StrRep} $2 "$2" "${DEV_CORE}" "$6"
     ${If} $2 != $4
       IntOp $3 $3 + 1
     ${EndIf}

@@ -102,10 +102,9 @@ async function main() {
   // makensis 默认只在 PATH 上找;需要换编译器时用 MAKENSIS_PATH 指到具体 exe。
   const pathToMakensis = process.env.MAKENSIS_PATH
   // settings.json 的 core 要经 NSIS 在安装时改写成 $INSTDIR\bin\hc.exe。
-  // JSON 里的值以双反斜杠转义形态存放,所以两个宏都取 JSON 转义后的形状:
-  // DEV_CORE 是组装机上的绝对路径(用于在文件里定位),INSTALL_CORE 里的 $INSTDIR 由 NSIS 运行时展开。
+  // JSON 里的值以双反斜杠转义形态存放,所以定位串取 JSON 转义后的形状:
+  // DEV_CORE 是组装机上的绝对路径(用于在文件里定位);安装目录的值由 .nsi 用 $INSTDIR 现算并做 JSON 转义。
   const devCore = JSON.stringify(join(productDir, 'bin', 'hc.exe')).slice(1, -1)
-  const installCore = '$INSTDIR\\\\bin\\\\hc.exe'
   console.log(
     `[make-installer] 编译器:${pathToMakensis === undefined ? 'PATH 上的 makensis' : `MAKENSIS_PATH=${pathToMakensis}`}`
   )
@@ -122,8 +121,7 @@ async function main() {
         VI_VERSION: toFourPart(version),
         APP_ROOT: productDir,
         OUT_FILE: tmpFile,
-        DEV_CORE: devCore,
-        INSTALL_CORE: installCore
+        DEV_CORE: devCore
       },
       onClose: (output) => {
         captured.status = output.status

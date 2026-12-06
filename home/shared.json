@@ -1,5 +1,5 @@
 {
-  "layout": "main",
+  "layout": "soloport",
   "workspace.panels": [
     "files",
     "changes"

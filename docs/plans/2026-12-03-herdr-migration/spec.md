@@ -301,6 +301,7 @@ interface AgentRowView {
 | `projects.expanded` | `Record<string, boolean>` | 侧栏 | 侧栏 |
 | `projects.agents` | `KnownAgent[]` | 侧栏 | 侧栏(缓存先用旧值)、设置弹窗(仅作 `knownAgents()` 失败时的下拉回退) |
 | `projects.newSession` | `{ projectId, at } \| null` | controller、侧栏 | 侧栏 |
+| `layout` | `string` | 随包 `shared.json` 预置 `soloport` | herdr(启动时选布局) |
 | `soloport.closePrompt` | `{ count, dismissed }` | 标题栏 | 标题栏 |
 | `agents.collapsed` | `{ groups: Record<string, boolean>; helpers: Record<string, boolean> }` | Agents 区 | Agents 区 |
 
@@ -308,7 +309,7 @@ interface AgentRowView {
 
 - **CLI 运行期零第三方依赖**:`node:fs`、`node:path`、`node:os`、`node:crypto`、`node:child_process`、`node:util`(仅 `parseArgs`)。不引 `simple-git`,git 一律 `execFile("git", args)` 并同时收 stdout/stderr。
 - **CLI 运行时**:不打包 Node。产物是 `cli/dist/*.js`,由机器上 PATH 里的 `node` 执行;`engines` 声明 `>=22`;启动时自检 `process.versions.node`,低于阈值直接以 `NODE_TOO_OLD` 退出(退出码 2),mod 侧据此给出中文提示。不引入 `postject`,也没有 SEA 步骤。
-- **安装器**:NSIS 脚本经 `makensis`(构建期 devDependency)编出 `Soloport-Setup-<版本>.exe`;安装到 `%LOCALAPPDATA%\Programs\Soloport`(免管理员)、写开始菜单与桌面快捷方式(指向 `Soloport.cmd`)、在「应用和功能」登记卸载项;卸载时先 `MessageBox` 问是否删除 `%APPDATA%\soloport-cli`,默认不删;不写任何用户级环境变量。
+- **安装器**:NSIS 脚本经 `makensis`(构建期 devDependency)编出 `Soloport-Setup-<版本>.exe`;安装到 `%LOCALAPPDATA%\Programs\Soloport`(免管理员)、写开始菜单与桌面快捷方式(指向 `Soloport.cmd`)、在「应用和功能」登记卸载项;安装段把 `home/settings.json` 的 `core` 从组装机绝对路径改写成 `$INSTDIR\bin\hc.exe`( `$INSTDIR` 先转成 JSON 双反斜杠形态,否则整份 settings 被拒收);卸载时先 `MessageBox` 问是否删除 `%APPDATA%\soloport-cli`,默认不删;不写任何用户级环境变量。
 - **工作区**:`cli/` 作为 pnpm workspace 成员(根加 `pnpm-workspace.yaml`),单锁文件;根 vitest 的 `include` 只含 `src/**/*.test.ts`,不需要为 `cli/` 加排除项;CLI 自带 vitest 配置
 - **记录并发**:写命令在文件锁内重读整文件再写;锁文件 `<store>.lock`,内容为 pid + 时间戳;等待上限与僵尸阈值在任务契约里定死常量,失败以 `STORE_LOCKED` 退出。
 - **mod 侧纪律**(来自 `AGENTS.md`,不可违反):不持有 `cx`;`cx.timer` 只在 `init()`;不用 `setTimeout`;不做顶层 `await`;`run()` 无返回值,新建 tab 用唯一名 + 轮询反查;`<mod>.<command>` 只到可见副本;`setWindowTitle` 每次启动重设;`init()` 在 `herdr-app check` 里真跑,写文件前判 `checking()`;改 `soloport-*` 之前先 toggle 关闭它的副本(直接删目录会留下关不掉的空 overlay,只能重建同名 stub 再 toggle)。

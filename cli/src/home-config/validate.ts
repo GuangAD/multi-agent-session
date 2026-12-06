@@ -149,6 +149,10 @@ function checkShared(shared: unknown, errors: HomeError[]): void {
   if (!Array.isArray(panels) || panels.length !== 2 || !panels.includes('files') || !panels.includes('changes')) {
     addError(errors, file, 'workspace.panels', '必须恰为 ["files","changes"]')
   }
+  // 产品布局必须是 soloport:herdr 的出厂默认是 main,不预置就会停在出厂界面(T22 首启验收)。
+  if (shared['layout'] !== 'soloport') {
+    addError(errors, file, 'layout', '必须为 soloport(产品布局)')
+  }
   if (shared['frame.welcomed'] !== 'finished') {
     addError(errors, file, 'frame.welcomed', '必须为 finished(欢迎页不再遮挡)')
   }
