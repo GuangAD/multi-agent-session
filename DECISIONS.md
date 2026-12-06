@@ -92,3 +92,9 @@
 - 状态:有效 · 2026-12-05 · 来源:T13 实现与评审(`.reference/herdr-app-0.1.17` 的 `vendor/gpui-kit/crates/shell/src/assets.rs`、`vendor/gpui-pre/src/elements/img.rs`)
 - 判断:herdr 的 `image()` / `svg()` 只读**应用目录**(`appHome()`)内的资源,`AppAssets` 对绝对路径与 `..` 一律拒绝,Windows 盘符还会先被 `ImageSource::from` 当成 URI。要显示用户目录里的图片,必须先把它拷进 `appHome()` 下的缓存目录,再用相对路径渲染;缓存文件名带序号(gpui 的图片缓存以资源路径为键,同名会一直显示旧图),写盘前判 `checking()`,`herdr-app check` 里不写。缓存是应用自有产物:不清用户文件,不用它承载任何记录。
 - 波及:Files 面板的图片预览与缓存目录 `soloport-preview/`(T13);将来任何要显示用户图片的 mod;T21 分发不得把该缓存目录打进包,`validateHome` 也不必校验它。
+
+## J-016 自更新禁用用一个已定义的无主机 URL `/`
+
+- 状态:有效 · 2026-12-06 · 来源:用户裁决(T21 修复轮 1 评审发现 `Soloport.cmd` 的 `set HERDR_RELEASES_URL=` 在 cmd 里是删除变量而不是设空值)
+- 判断:启动器给的 `HERDR_RELEASES_URL` 必须是**已定义的无主机 URL `/`**,不能依赖「空值」。cmd 的 `set VAR=` 会删除变量,herdr-app 读不到会回落它编译期内置的发布地址,自更新随之复活;`/` 是合法赋值,更新检查以 `URL rejected: No host part in the URL` 失败,与调研 §2.8 实测的空值形态一致。本条取代 brief 第 5 节第 76 条「`HERDR_RELEASES_URL=` 空值」的措辞与 ADR-0011 第 2 条同一处的解释;brief 本轮冻结不改,门 3 收尾时统一修订。
+- 波及:`Soloport.cmd`、T21/T22 的版本锁定验收(I3 第 3 条)、任何将来改启动器的场合;要真正的空环境变量只能换 PowerShell 一类能表达空的启动层。
