@@ -160,7 +160,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 1 条 / 模块间集成 0 条 / E2E 0 条 / 人工 1 项
       挡谁:T21
 
-- [ ] **T21 CLI 单文件打包与分发组装**
+- [x] **T21 CLI 单文件打包与分发组装**
       事项:I3
       交付:CLI 的 JS 产物随包(不打包 Node);分发脚本一次产出可启动的 Soloport 目录(二进制、home、布局、CLI、启动器);`makensis` 把该目录打成 `Soloport-Setup-<版本>.exe`,免管理员装完、能卸载。
       主测层:人工测试
@@ -493,8 +493,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 布局里的出厂 mod 引用只剩 `sheet-side`(sidebar-top/footer)与 `sheet-pane`(pane header);`SHIPPED_MODS` 与 herdr-app 0.1.20 安装包逐项绑定,升版本要重抄该表并复跑 `settings validate-home`
     2. 分发时 home 必须同时有随包七个 mod + T20 新增的 `soloport-tabs`;窗口控件今后只放 `soloport-chrome`,tab 行不再画(新增 tab 行代码时别把按钮加回去)
     3. `validate-home` 现覆盖四类布局缺陷(mod 引用含根 `toast`、必需 id、必需主题、settings/shared/keys/programs 字段),T21 拷完 home 可直接拿它当门
-- T21 CLI 单文件打包与分发组装 | 完成 | commit 待回填(下一条 docs 提交)
-  - 实现者:subagent(worker, 会话模型)| 上下文 21% → 待读;修复轮 1 另起新上下文 implementer(会话不可 resume)
+- T21 CLI 单文件打包与分发组装 | 完成 | commit d748e827
+  - 实现者:subagent(worker, 会话模型)| 上下文 21% → 28%(任务后读数);修复轮 1 另起新上下文 implementer(会话不可 resume)
   - 测试层:模块内单测 无(契约如此,分发链没有自动化基座)| 模块间集成 无 | E2E 无 | 人工 5 项中 1 项已由脚本覆盖(环境变量指错 → 列缺项退 1 且不毁旧产物),4 项待用户实机
   - 证据:`corepack pnpm dist`(HERDR_APP_DIR / HERDR_CORE_DIR 指向本机安装)exit 0、127 文件 / 78MB,无 `node_modules`、无 `gpui-kit.d.ts` / `jsconfig.json`;`dist/Soloport/` 内 `--help`、`project list`、`settings validate-home` 全 exit 0;`settings.core` = 产物目录绝对路径且文件存在;不设两个变量 → exit 1 且旧产物 127 文件未动;无 NSIS 时 `make-installer` exit 1(ENOENT + 三条途径)、旧 Setup.exe md5 不变、无 `.tmp`;`MAKENSIS_PATH=<electron-builder 缓存 nsis-3.0.4.1>` → exit 0,`dist/Soloport-Setup-0.1.0.exe` 29,571,315 B(131 entries、manifest `asInvoker`)
   - 基线:eb0fa225
