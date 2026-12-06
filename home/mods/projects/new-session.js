@@ -1,9 +1,14 @@
-// 新建会话菜单与开终端(T10,spec 模块契约 projects.openAgentMenu 的生产面)。
-// 流程:菜单(一层弹层,数字键 1–9 直接选中)→ resolveSpace(T10 的 space-resolve.js)
+// 新建会话菜单与开终端(T10;T25 起菜单改由 openOverlay 的 popup 弹层承载)。
+// 流程:菜单(一层 popup 弹层,数字键 1–9 直接选中)→ resolveSpace(T10 的 space-resolve.js)
 // → run("tab.new", {space, folder, argv}) → 唯一名反查新 tab 的 terminal
 // → J-014:立刻 CLI session create 建一条 shell 记录(agentId:null、state:live)
 //   + record claim 绑定 + hc label 贴 soloport.session=<id>;
 //   观测器首次识别到 agent 时 record set-agent 复用这条记录,不新建。
+//
+// T25 载体:openOverlay({ mod: "projects", kind: "popup", width, height, props: { menu: "agent", … } }),
+// 本弹层的视图状态由 main.js 的 init 经 createAgentMenu() 建在 overlay 实例上,
+// render 经 main.js 的 props().menu === "agent" 分派到 renderAgentMenu()。
+// 关闭只关自己这层(closeOverlay(props().overlay));Esc 归宿主关最上层弹层。
 //
 // agent 列表来自 knownAgents(),结果写 shared("projects.agents") 作缓存:下次打开先用旧值再刷新。
 //
@@ -12,13 +17,25 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, hc, knownAgents, notify, run, setShared, shared, theme } from "herdr";
+import {
+  checking,
+  closeOverlay,
+  hc,
+  knownAgents,
+  notify,
+  openOverlay,
+  run,
+  setShared,
+  shared,
+  theme
+} from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { awaitTab, resolveSpace, uniqueName } from "./space-resolve.js";
 
 export const AGENTS_KEY = "projects.agents"; // 共享键(spec 共享键表)
 const MENU_WIDTH = 240;
 const MENU_ROW_H = 30;
+const MENU_CHROME_H = 70;                    // 标题行 + 分隔线 + 页脚 + 内边距(gap 已含在行高估算里)
 const AGENT_LIMIT = 9;                       // 数字键 1–9
 
 /** 把 knownAgents()/shared 缓存里的一条归一成 KnownAgent(spec 数据结构节的形状)。 */
@@ -48,6 +65,15 @@ function cachedAgents() {
 function orderedAgents(agents) {
   const list = Array.isArray(agents) ? agents : [];
   return [...list.filter((agent) => agent.installed), ...list.filter((agent) => !agent.installed)];
+}
+
+/**
+ * 弹层高度(px):可见行数 × 30 + 70。
+ * 缓存为空(本进程还没检测过 agent)时按满 AGENT_LIMIT 行算 —— 否则检测结果晚到会被裁掉。
+ */
+function menuHeight(agents) {
+  const rows = agents.length === 0 ? AGENT_LIMIT : Math.min(agents.length, AGENT_LIMIT);
+  return rows * MENU_ROW_H + MENU_CHROME_H;
 }
 
 /** 按 code 出中文提示;本文件自己的 code(非 CLI 错误码)直接用消息本身。 */
@@ -175,7 +201,22 @@ function menuRow(state, agent, index, t) {
       .child(installed ? String(index + 1) : "未安装"));
 }
 
+/** 重绘本层;这一层若已被宿主关掉(Esc),notify 会抛,不该冒到宿主的 errors。 */
+function repaint(cx) {
+  try {
+    cx.notify();
+  } catch {
+    // 弹层已关:结果只由 toast 报告
+  }
+}
+
+/** 关掉本层弹层一次:只关自己的 overlay id(宿主在 openOverlay 时注入)。 */
+function closeSelf(state) {
+  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
+}
+
 /** 选中一项:弹层只负责选中与关闭;开终端是一条刻意不属于任何视图的任务(见 I2)。
+ *  @param {any} state 本层弹层的状态(createAgentMenu 建)
  *  @param {import("gpui-kit").Context} cx 事件处理器给的 Context,只在本函数内用。
  */
 function startFromMenu(state, agent, cx) {
@@ -187,7 +228,7 @@ function startFromMenu(state, agent, cx) {
   cx.spawn(async (acx) => {
     await openNewSession(request, acx);
   }, { owner: null });
-  window.close_dialog();
+  closeSelf(state);
 }
 
 /** 数字键 1–9:序号即 orderedAgents 里的位置(与行尾提示一致)。
@@ -202,13 +243,18 @@ function chooseByKey(state, event, cx) {
   startFromMenu(state, agent, cx);
 }
 
-/** 菜单内容:一层弹层里的列表;键盘焦点由 openAgentMenu 建的 handle 承担。 */
-function renderAgentMenu(state, handle) {
+/**
+ * 用途:渲染一层 agent 菜单(由 main.js 的 render 按 props.menu === "agent" 分派)。
+ * 怎么用:每次弹层重绘重跑;状态全在 state 上,不读模块级可变对象;
+ * 键盘焦点由 createAgentMenu 建的 handle 承担。
+ * @param {any} state createAgentMenu 建的状态
+ */
+export function renderAgentMenu(state) {
   const t = theme();
   const events = orderedAgents(state.agents).slice(0, AGENT_LIMIT);
   return v_flex().id("projects-agent-menu").w(MENU_WIDTH).flex_none()
     .bg(t.popover).rounded(10).border(1).border_color(t.border).p(5).gap(1).text_size(12.5)
-    .track_focus(handle)
+    .track_focus(state.handle)
     .on_key_down((event, cx) => chooseByKey(state, event, cx))
     .child(div().px(9).pt(3).pb(5).text_size(11).text_color(t.dim).child("选择 agent"))
     .children(events.map((agent, index) => menuRow(state, agent, index, t)))
@@ -240,7 +286,7 @@ function refreshAgents(state, cx) {
       console.log(`projects: 无法检测已安装 agent:${String(error)}`);
     } finally {
       state.loading = false;
-      acx.notify();
+      repaint(acx);
     }
   });
 }
@@ -254,34 +300,55 @@ function resolvePath(state, cx) {
     } catch (error) {
       console.log(`projects: 无法读取项目路径:${String(error)}`);
     }
-    acx.notify();
+    repaint(acx);
   });
 }
 
 /**
- * 用途:渲染一层 agent 菜单,数字键 1–9 直接选中(spec 函数契约 openAgentMenu)。
- * 怎么用:agent 列表来自 shared(AGENTS_KEY) 缓存,过期时重取 knownAgents();选中后调 openNewSession。
- * p.path 已知时直接用(行模型给不出路径时传空串,菜单自己经 project list 补);
- * 菜单用 gpui-kit 原生 dialog(`window.open_dialog`,非锚定):居中、点外面或 Esc 关闭。
- * cx 是 on_click 给的 Context(弹层与焦点只能从事件处理器里开)。
- * @param {import("gpui-kit").Context} cx
+ * 用途:打开一层 agent 菜单(spec 函数契约 openAgentMenu)。
+ * 怎么用:行内「+」锚点、项目菜单「新建会话」与 T17 的新建会话信号调用;
+ * 经 openOverlay 开一层 popup(props.menu = "agent"),弹层状态由 createAgentMenu 在实例上建,
+ * 内容由 main.js 的 render 分派到 renderAgentMenu。p.path 已知时直接用,
+ * 空串时弹层自己经 project list 补。
  * 出错时:不抛;knownAgents() 失败时用旧缓存并提示「无法检测已安装 agent」。
+ * @param {{projectId?: string, path?: string}} p
  */
-export function openAgentMenu(p, cx) {
+export function openAgentMenu(p) {
   if (checking()) return; // herdr-app check 会真跑 init/渲染链路:不弹层、不 exec
   const projectId = p && typeof p.projectId === "string" ? p.projectId : "";
   if (projectId === "") return;
+  const path = p && typeof p.path === "string" ? p.path : "";
+  openOverlay({
+    mod: "projects",
+    kind: "popup",
+    frame: "none",
+    width: MENU_WIDTH,
+    height: menuHeight(cachedAgents()),
+    props: { menu: "agent", projectId, path }
+  });
+}
+
+/**
+ * 用途:为一层 agent 菜单弹层建状态(由 main.js 的 init 按 props.menu === "agent" 调用)。
+ * 怎么用:overlay id 从宿主注入的 props 取(关闭时只关这一层);焦点句柄在这里建并聚焦;
+ * agent 列表先用 shared 缓存(可能为空,界面显示「正在检测…」),刷新与路径补全各起一条任务。
+ * @param {any} p 宿主给的 props(menu/projectId/path/overlay)
+ * @param {import("gpui-kit").AsyncContext} cx init 给的 AsyncContext
+ */
+export function createAgentMenu(p, cx) {
   const state = {
-    projectId,
+    projectId: p && typeof p.projectId === "string" ? p.projectId : "",
     path: p && typeof p.path === "string" ? p.path : "",
+    overlay: p && typeof p.overlay === "string" ? p.overlay : "",
     agents: cachedAgents(),
     loading: false,
-    failed: false
+    failed: false,
+    handle: cx.focus_handle()
   };
-  const handle = cx.focus_handle();
+  state.handle.focus();
+  if (checking()) return state; // check 只建状态,不 exec
   refreshAgents(state, cx);
   if (state.path === "") resolvePath(state, cx);
-  // C2:`open_dialog` 属于 Window(全局 `window`),不在事件处理器的 Context 上。
-  window.open_dialog(() => renderAgentMenu(state, handle));
-  handle.focus();
+  return state;
 }
+

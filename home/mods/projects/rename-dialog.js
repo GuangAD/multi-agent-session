@@ -1,18 +1,24 @@
-// 重命名的单输入弹层(T12 修复轮 1,C1)。
-// Why: 出厂 prompt mod 在提交时才把文本 `run(<mod>.<命令>, {...args, name: 文本})` 交回,而
-// nextCommand() 只回命令名、不回 args(herdr.d.ts)—— 文本永远到不了 handleCommand,重命名会恒走
-// 「名称不能为空」。故改自绘:提交发生在弹层自己的任务里,直接 callCli 写记录;confirm-dialogs.js
-// 的命令面因此收回契约的四条(deleteSession / removeProject / createWorktree / importSessions)。
+// 重命名的单输入弹层(T12 修复轮 1,C1;T25 起改由 openOverlay 的 dialog 弹层承载)。
+// Why 自绘:出厂 prompt mod 在提交时才把文本 `run(<mod>.<命令>, {...args, name: 文本})` 交回,
+// 而命令通道只回命令名、不回 args(herdr.d.ts)—— 文本永远到不了动作侧,重命名会恒走
+// 「名称不能为空」。故改自绘:提交发生在弹层自己的任务里,直接 callCli 写记录。
 //
-// 载体与 worktree-dialog.js 同款(gpui-kit 原生 dialog + InputState):open_dialog 与 InputState.new
-// 只能从活的宿主调用里建,所以 cx 由菜单点击处理器传进来,本文件不留存它。
+// T25 载体:openOverlay({ mod: "projects", kind: "dialog", width: 420, height: 240,
+//   props: { dialog: "rename", kind: "project" | "session", id, value } }),
+// 视图状态由 main.js 的 init 经 createRenameDialog() 建在 overlay 实例上(输入框与焦点句柄都在
+// init 里建,不在 render 里),render 经 props().dialog 分派到 renderRenameDialog()。
+// 关闭只关自己这层(closeOverlay(props().overlay));Esc 归宿主(dialog 的 Esc 关最上层弹层)。
 //
 // mod 纪律:无 npm、不持有 cx、cx.timer 不用、无 setTimeout、无顶层 await、run() 恒返回 null;
 // 记录只经 ./cli.js 的 callCli 写;不读写 agent 存储、不自己存 JSON。
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { checking, notify, theme } from "herdr";
+import { checking, closeOverlay, notify, openOverlay, theme } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
+
+/** 弹层尺寸(设计值):单输入 + 取消/保存两按钮,240px 够错误行长出时也不裁。 */
+const DIALOG_WIDTH = 420;
+const DIALOG_HEIGHT = 240;
 
 /** 主题 token 在 herdr 侧是 Record<string, string>,gpui 侧 bg/border 要 Color(`#${string}`):
  *  在这里一次断言收口,新文件不新增类型面诊断(既有文件各自的同类噪声不动)。 */
@@ -40,11 +46,11 @@ function dialogButton(id, text, primary, disabled, t, onClick) {
     .child(text);
 }
 
-/** 关掉本弹层一次并记账:任务结束时不再关第二次(可能关到别人那层)。 */
+/** 关掉本弹层一次并记账:任务结束时不再关第二次(Esc 已被宿主关掉时按 id 再关也是空操作)。 */
 function closeSelf(state) {
   if (state.closed) return;
   state.closed = true;
-  window.close_dialog();
+  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
 }
 
 /**
@@ -99,11 +105,6 @@ function renderDialog(state) {
   const title = state.kind === "session" ? "重命名会话" : "重命名项目";
   return v_flex().id("projects-rename-dialog")
     .track_focus(state.handle)
-    .on_key_down((event, cx) => {
-      if (event.key !== "escape" || state.busy) return;
-      closeSelf(state);
-      cx.stop_propagation();
-    })
     .w_full().min_h(0).p(18).gap(2)
     .bg(t.popover).text_color(t.foreground)
     .child(h_flex().items_center()
@@ -129,24 +130,46 @@ function renderDialog(state) {
 
 /**
  * 用途:打开重命名输入弹层(项目菜单「重命名项目」/ 会话菜单「重命名」)。
- * 怎么用:菜单点击处理器调用;预填当前名称并全选;提交后直接 callCli(不经过 nextCommand)。
+ * 怎么用:菜单条目调用;经 openOverlay 开一层 dialog(props.dialog = "rename"),
+ * 弹层状态与输入框由 createRenameDialog 在实例上建,提交后直接 callCli(不经过命令通道)。
+ * 出错时:不抛;check 里不弹。
  * @param {{kind?: "project" | "session", id?: string, value?: string}} target
- * @param {import("gpui-kit").Context} cx 菜单点击给的 Context
- * 出错时:不抛;名称空 → 就地提示;CLI 失败 → 中文 toast。
  */
-export function openRenameDialog(target, cx) {
+export function openRenameDialog(target) {
   if (checking()) return; // herdr-app check 会真跑渲染链路:不弹层
   const kind = target && target.kind === "session" ? "session" : "project";
   const id = target && typeof target.id === "string" ? target.id : "";
   if (id === "") return;
   const value = target && typeof target.value === "string" ? target.value : "";
+  openOverlay({
+    mod: "projects",
+    kind: "dialog",
+    width: DIALOG_WIDTH,
+    height: DIALOG_HEIGHT,
+    // modal:点弹层外面不关(旧载体把 backdrop_dismissable 设成 false 的等价物);Esc 归宿主
+    modal: true,
+    props: { dialog: "rename", kind, id, value }
+  });
+}
+
+/**
+ * 用途:为一层重命名弹层建状态(由 main.js 的 init 按 props.dialog === "rename" 调用)。
+ * 怎么用:预填当前名称并全选;Enter(input submit)提交,Esc 归宿主关;
+ * InputState.new 与焦点句柄都在这里建(render 里不能建)。
+ * @param {any} p 宿主给的 props(dialog/kind/id/value/overlay)
+ * @param {import("gpui-kit").AsyncContext} cx init 给的 AsyncContext
+ */
+export function createRenameDialog(p, cx) {
+  const kind = p && p.kind === "session" ? "session" : "project";
+  const value = p && typeof p.value === "string" ? p.value : "";
   const state = {
     kind,
-    id,
+    id: p && typeof p.id === "string" ? p.id : "",
     value,
     busy: false,
     error: null,
     closed: false,
+    overlay: p && typeof p.overlay === "string" ? p.overlay : "",
     handle: null,
     input: null
   };
@@ -158,9 +181,15 @@ export function openRenameDialog(target, cx) {
     icx.notify();
   });
   state.input.on("submit", (_event, ecx) => submit(state, ecx));
-  // Why: 内建 Esc/背景关闭在 open_dialog 时固定、无法随 busy 切换,且内建 Esc 会与本层的
-  // on_key_down 各关一次(第二次就关到别人那层);故关闭只走本层的按钮 / Esc(忙时忽略)。
-  window.open_dialog(() => renderDialog(state), { escape_dismissable: false, backdrop_dismissable: false });
   state.handle.focus();
   state.input.focus();
+  return state;
+}
+
+/**
+ * 用途:渲染重命名弹层(由 main.js 的 render 按 props.dialog === "rename" 分派)。
+ * @param {any} state createRenameDialog 建的状态
+ */
+export function renderRenameDialog(state) {
+  return renderDialog(state);
 }

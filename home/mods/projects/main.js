@@ -5,21 +5,31 @@
 // T11 的续接回填也在这里起任务(startBackfills):open.js 续接并认领后只登记待办,
 // agent 侧的 120 秒轮询由泵 ownerless 地 spawn,不挂在点击处理器上。
 //
+// T25:本文件也是 projects mod 的 overlay 入口 —— 同一个默认导出 View 既当布局块(项目树),
+// 也当所有弹层(agent 菜单 / 项目菜单 / 会话菜单 / 确认 / 重命名 / 建 worktree)。
+// init 先读 props():带 menu/dialog 键的副本是弹层(按 overlayRoute 建该层的实例状态,
+// 不再起泵),其余是布局块(原行为不变);render 再按同一份 props 分派到各模块的渲染函数。
+// 旧弹层载体(gpui-kit 的 Window 对话框 API)在 herdr 0.1.20 的 mod 沙箱里静默无效,已全部换成
+// herdr 的 openOverlay(关闭只关自己那层:closeOverlay(props().overlay))。
+//
 // mod 纪律:不持有 cx(每个回调自带);cx.timer 只在 init() 注册;不用 setTimeout;
 // 无顶层 await;run() 恒返回 null;checking() 为真时不启动任何定时器
 // (herdr-app check 会真跑 init(),写文件前判 checking() —— 本任务不写文件,只在 init 门处拦截)。
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, focused, layout, panes, shared, spaces, terminals, theme } from "herdr";
+import { checking, focused, layout, panes, props, shared, spaces, terminals, theme } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { view } from "./model.js";
 import { isRail } from "./layout.js";
 import { staleSessionIds } from "./rows.js";
 import { renderTree } from "./tree.js";
 import { backfillExternal, takeBackfillJobs } from "./backfill.js";
-import { startCommandLoop } from "./confirm-dialogs.js";
-import { openAgentMenu } from "./new-session.js";
+import { createAgentMenu, openAgentMenu, renderAgentMenu } from "./new-session.js";
+import { createMenuOverlay, renderMenuOverlay } from "./menus.js";
+import { createConfirmDialog, renderConfirmDialog } from "./confirm-dialogs.js";
+import { createRenameDialog, renderRenameDialog } from "./rename-dialog.js";
+import { createWorktreeDialog, renderWorktreeDialog } from "./worktree-dialog.js";
 import {
   COMMAND_RETRIES,
   EXIT_GRACE_MS,
@@ -33,6 +43,52 @@ import {
 
 /** T17 controller 写出的新建会话信号键;这里只读,靠 at 变化去重。 */
 const NEW_SESSION_KEY = "projects.newSession";
+
+/**
+ * 宿主给的 props(弹层带 overlay 与分派键,布局块是 {})。
+ * 分派键取 init 形参或 props() 任一份;overlay id 只承诺在 props() 里(herdr.d.ts),
+ * 所以形参里缺 overlay 时从 props() 补上 —— 关闭弹层要靠它只关自己那层。
+ */
+function overlayProps(propsArg) {
+  const arg = propsArg && typeof propsArg === "object" && !Array.isArray(propsArg) ? propsArg : null;
+  const value = props();
+  const host = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  const base = arg !== null && (arg.menu !== undefined || arg.dialog !== undefined) ? arg : host;
+  if (base === null) return arg;
+  if (base.overlay === undefined && host !== null && host.overlay !== undefined) {
+    return { ...base, overlay: host.overlay };
+  }
+  return base;
+}
+
+/**
+ * 弹层分派表(T25;键名与形状钉在 .review/T25-report.md):
+ * props.menu = "agent" | "project" | "session" → 菜单;props.dialog = "confirm" | "rename" | "worktree"
+ * → 对话框;没有这两个键(null 或 {})就是布局块的项目树。
+ * @returns {{create: (p: any, cx: import("gpui-kit").AsyncContext) => any, render: (state: any, cx: import("gpui-kit").Context) => any} | null}
+ */
+function overlayRoute(p) {
+  if (p === null) return null;
+  switch (p.menu) {
+    case "agent":
+      return { create: createAgentMenu, render: renderAgentMenu };
+    case "project":
+    case "session":
+      return { create: createMenuOverlay, render: renderMenuOverlay };
+    default:
+      break;
+  }
+  switch (p.dialog) {
+    case "confirm":
+      return { create: createConfirmDialog, render: renderConfirmDialog };
+    case "rename":
+      return { create: createRenameDialog, render: renderRenameDialog };
+    case "worktree":
+      return { create: createWorktreeDialog, render: renderWorktreeDialog };
+    default:
+      return null;
+  }
+}
 
 /** shared 值守卫:形状必须是 { projectId: 非空字符串, at: 有限数字 }。 */
 function validNewSessionSignal(value) {
@@ -95,7 +151,17 @@ function focusedSessionIdOf(records, focus) {
 }
 
 export default class ProjectsSidebar extends View {
-  init(_props, cx) {
+  init(propsArg, cx) {
+    this.overlay = null;        // T25:弹层副本的层状态;null = 布局块(项目树)
+    this.overlayRender = null;  // 该弹层的渲染函数(overlayRoute 给的;render 每帧重读 props() 复核)
+    const first = overlayProps(propsArg);
+    const route = overlayRoute(first);
+    if (route !== null) {
+      // 弹层副本:不建泵、不装命令循环、不持有 cx(状态自包含;cx 只用于 init 里的 handle/spawn)
+      this.overlay = route.create(first, cx);
+      this.overlayRender = route.render;
+      return;
+    }
     this.committed = new Map();   // 上次已提交样本(diffTabs 的 prev);泵保证:消失的 tab 在退出落地前仍留在 prev,保证动作持续出队
     this.lastRaw = null;          // 上一轮原始样本(连续两次一致才提交)
     this.queue = new Map();       // 待执行动作,按签名去重
@@ -114,11 +180,10 @@ export default class ProjectsSidebar extends View {
     this.newSessionAt = validNewSessionSignal(shared(NEW_SESSION_KEY))?.at ?? null;
     if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
     cx.timer.every(SAMPLE_MS, (cx) => this.pump(cx));
-    startCommandLoop(cx); // T12:confirm 回调的命令循环(命令只送到 shown 副本,即本视图)
   }
 
   async pump(cx) {
-    this.consumeNewSession(cx);
+    this.consumeNewSession();
     if (this.busy) return;
     this.busy = true;
     try {
@@ -389,20 +454,26 @@ export default class ProjectsSidebar extends View {
   }
 
   /** T17:收到新的 projects.newSession 信号才弹一次 T10 菜单;同一个 at 不重复弹。 */
-  consumeNewSession(cx) {
+  consumeNewSession() {
     const signal = validNewSessionSignal(shared(NEW_SESSION_KEY));
     if (signal === null || signal.at === this.newSessionAt) return;
     this.newSessionAt = signal.at;
     const hit = this.projects.find((project) => project && project.id === signal.projectId);
     const path = hit && typeof hit.path === "string" ? hit.path : "";
     try {
-      openAgentMenu({ projectId: signal.projectId, path }, cx);
+      openAgentMenu({ projectId: signal.projectId, path });
     } catch (error) {
       console.log(`projects: 新建会话信号打开菜单失败:${String(error)}`);
     }
   }
 
   render(cx) {
+    if (this.overlay !== null) {
+      // T25:弹层副本每次 render 重读 props() 分派(菜单/对话框);读不到时用建状态那份
+      const route = overlayRoute(overlayProps());
+      if (route !== null) return route.render(this.overlay, cx);
+      return this.overlayRender(this.overlay, cx);
+    }
     const t = theme();
     // rail 判定(契约执行纪律 2):每次 render 重读 layout() 找 sidebar 的 size.px,不缓存;取不到按非 rail
     const rail = isRail(layout());

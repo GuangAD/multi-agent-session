@@ -1,23 +1,30 @@
-// 建 worktree 会话的名称输入(T12 契约开发步骤 3)。
-// 流程:菜单「建 worktree 会话…」→ confirm(确认后才动手)→ 命令循环的任务里开这个弹层
-// (先 worktree is-root 再到这里)→ 填名称 / 起点分支 → 提交 → 「创建中…」禁用按钮、不阻塞侧栏
+// 建 worktree 会话的名称输入(T12 契约开发步骤 3;T25 起改由 openOverlay 的 dialog 弹层承载)。
+// 流程:菜单「建 worktree 会话…」→ confirm(确认后才动手)→ 确认那层的任务里先 worktree is-root
+// 再 openOverlay 出本弹层 → 填名称 / 起点分支 → 提交 → 「创建中…」禁用按钮、不阻塞侧栏
 // → worktree create → tab.new 到该 worktree 目录 → session create --worktree --branch --base
 // (起点分支必填:CLI 的 --worktree 分支要求 --base,见修复轮 1 的 C2)
 // (shell 记录,agentId 为空)→ record claim + 贴 soloport.session 标签(T11 的认领链)
 // → 结束关弹层 + toast。
 //
-// 载体是 gpui-kit 原生 dialog(window.open_dialog + 两个 InputState),因为它只能从活的宿主调用里建
-// (open_dialog 要在事件处理器或任务里、InputState.new 不能在 render 里),而 T12 只获准在 main.js
-// 加两行 —— 与 T10 的菜单同一套骨架。cx 由命令循环的任务一路传进来,本文件不留存它。
+// T25 载体:openOverlay({ mod: "projects", kind: "dialog", width: 460, height: 340,
+//   props: { dialog: "worktree", projectId, path, spaceId } }),
+// 视图状态由 main.js 的 init 经 createWorktreeDialog() 建在 overlay 实例上:两个 InputState 与焦点
+// 句柄都在 init 里建(InputState.new 不能在 render 里),已有 worktree 列表在 init 的任务里取,
+// 取完重绘(占用提示随之出现)。render 经 props().dialog 分派到 renderWorktreeDialog()。
+// 关闭只关自己这层(closeOverlay(props().overlay));Esc 归宿主。
 //
 // mod 纪律:无 npm、不持有 cx、cx.timer 不用、无 setTimeout(等待用 cx.sleep 派生的 awaitTab)、
 // 无顶层 await、run() 恒返回 null;记录只经 ./cli.js 的 callCli 写;不读写 agent 存储、不自己存 JSON。
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { checking, notify, run, theme } from "herdr";
+import { checking, closeOverlay, notify, openOverlay, run, theme } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { awaitTab, resolveSpace, uniqueName } from "./space-resolve.js";
 import { labelTerminal } from "./claim.js";
+
+/** 弹层尺寸(设计值):两个输入 + 提示行 + 错误行 + 两个按钮。 */
+const DIALOG_WIDTH = 460;
+const DIALOG_HEIGHT = 340;
 
 /**
  * 错误 → 中文一行。CLI 错误按 ./cli.js 的中文表;WORKTREE_ 开头的码与 GIT_MISSING 把 git 原文(detail)透出
@@ -79,11 +86,20 @@ function dialogButton(id, text, primary, disabled, t, onClick) {
     .child(text);
 }
 
-/** 关掉本弹层一次并记账:任务结束时不再关第二次(可能关到别人那层)。 */
+/** 重绘本层;这一层若已被宿主关掉(Esc),notify 会抛,不该冒到宿主的 errors。 */
+function repaint(cx) {
+  try {
+    cx.notify();
+  } catch {
+    // 弹层已关:结果只由 toast 报告
+  }
+}
+
+/** 关掉本弹层一次并记账:任务结束时不再关第二次(Esc 已被宿主关掉时按 id 再关也是空操作)。 */
 function closeSelf(state) {
   if (state.closed) return;
   state.closed = true;
-  window.close_dialog();
+  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
 }
 
 /**
@@ -211,13 +227,6 @@ function renderDialog(state) {
     && state.base.trim() !== "" && !occupied;
   return v_flex().id("projects-worktree-dialog")
     .track_focus(state.handle)
-    .on_key_down((event, cx) => {
-      // 创建中不允许关:任务还在写记录,关掉它就变成「后台默默完成、用户看不见结果」;
-      // 非忙时也只走 closeSelf,保证 finally 不会关到别人那层(内建 Esc 已关掉,见 open_dialog 处)
-      if (event.key !== "escape" || state.busy) return;
-      closeSelf(state);
-      cx.stop_propagation();
-    })
     .w_full().min_h(0).p(18).gap(2)
     .bg(t.popover).text_color(t.foreground)
     .child(h_flex().items_center()
@@ -248,13 +257,12 @@ function renderDialog(state) {
 
 /**
  * 用途:打开「建 worktree 会话」的名称输入弹层(契约开发步骤 3)。
- * 怎么用:confirm 之后的命令回调(startWorktreeFlow)调用;先读一次 worktree 列表给占用提示,
- * 再建两个 InputState 与焦点句柄并开 dialog。cx 是命令循环任务的 AsyncContext。
- * 出错时:不抛;worktree 列表读不到只少一条提示,create 自己会报错。
- * @param {{id: string, path: string, name?: string, spaceId?: string | null}} project 项目记录
- * @param {import("gpui-kit").AsyncContext} cx
+ * 怎么用:确认那层的任务里(is-root 判过之后)调用;经 openOverlay 开一层 dialog(props.dialog = "worktree"),
+ * 状态与输入框由 createWorktreeDialog 在实例上建,worktree 列表在 init 的任务里取给占用提示。
+ * 出错时:不抛;check 里不弹。
+ * @param {{id?: string, path?: string, spaceId?: string | null}} project 项目记录
  */
-export async function openWorktreeDialog(project, cx) {
+export function openWorktreeDialog(project) {
   if (checking()) return; // herdr-app check 会真跑 init 链路:不弹层
   const projectId = project && typeof project.id === "string" ? project.id : "";
   const path = project && typeof project.path === "string" ? project.path : "";
@@ -262,10 +270,31 @@ export async function openWorktreeDialog(project, cx) {
     notify({ title: "无法建 worktree 会话", body: "项目记录缺少目录", level: "error" });
     return;
   }
+  const spaceId = project && typeof project.spaceId === "string" ? project.spaceId : null;
+  openOverlay({
+    mod: "projects",
+    kind: "dialog",
+    width: DIALOG_WIDTH,
+    height: DIALOG_HEIGHT,
+    // modal:点弹层外面不关(旧载体把 backdrop_dismissable 设成 false 的等价物);Esc 归宿主
+    modal: true,
+    props: { dialog: "worktree", projectId, path, spaceId }
+  });
+}
+
+/**
+ * 用途:为一层「建 worktree 会话」弹层建状态(由 main.js 的 init 按 props.dialog === "worktree" 调用)。
+ * 怎么用:两个 InputState 与焦点句柄在这里建;已有 worktree 列表在 init 的任务里取,
+ * 取完 loading 落回 false 并重绘(占用提示与「创建」可用态随之出现)。
+ * @param {any} p 宿主给的 props(dialog/projectId/path/spaceId/overlay)
+ * @param {import("gpui-kit").AsyncContext} cx init 给的 AsyncContext
+ */
+export function createWorktreeDialog(p, cx) {
   const state = {
-    projectId,
-    path,
-    spaceId: project && typeof project.spaceId === "string" ? project.spaceId : null,
+    projectId: p && typeof p.projectId === "string" ? p.projectId : "",
+    path: p && typeof p.path === "string" ? p.path : "",
+    spaceId: p && typeof p.spaceId === "string" ? p.spaceId : null,
+    overlay: p && typeof p.overlay === "string" ? p.overlay : "",
     name: "",
     base: "",
     worktrees: [],
@@ -277,7 +306,6 @@ export async function openWorktreeDialog(project, cx) {
     nameInput: null,
     baseInput: null
   };
-  state.worktrees = await listWorktrees(projectId);
   state.nameInput = InputState.new({ placeholder: "例如 feat-login", value: "" });
   state.baseInput = InputState.new({ placeholder: "默认:当前分支名(手填)", value: "" });
   state.nameInput.on("change", (_event, icx) => {
@@ -291,11 +319,24 @@ export async function openWorktreeDialog(project, cx) {
   state.nameInput.on("submit", (_event, ecx) => submit(state, ecx));
   state.baseInput.on("submit", (_event, ecx) => submit(state, ecx));
   state.handle = cx.focus_handle();
-  state.loading = false;
-  // 弹层每次重绘都会重跑内容函数,state 就是它的全部状态。
-  // Why: 内建 Esc/背景关闭在 open_dialog 时固定、无法随 busy 切换,且内建 Esc 会与本层的
-  // on_key_down 各关一次(第二次就关到别人那层);故关闭只走本层的按钮 / Esc(忙时忽略)。
-  window.open_dialog(() => renderDialog(state), { escape_dismissable: false, backdrop_dismissable: false });
   state.handle.focus();
   state.nameInput.focus();
+  if (checking()) {
+    state.loading = false;
+    return state;
+  }
+  cx.spawn(async (acx) => {
+    state.worktrees = await listWorktrees(state.projectId);
+    state.loading = false;
+    repaint(acx);
+  });
+  return state;
+}
+
+/**
+ * 用途:渲染「建 worktree 会话」弹层(由 main.js 的 render 按 props.dialog === "worktree" 分派)。
+ * @param {any} state createWorktreeDialog 建的状态
+ */
+export function renderWorktreeDialog(state) {
+  return renderDialog(state);
 }

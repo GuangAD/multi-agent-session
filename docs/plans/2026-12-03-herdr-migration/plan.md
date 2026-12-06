@@ -188,6 +188,19 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 1 条(守卫,`validate.test.ts` 现共 10)/ 模块间集成 0 条 / E2E 0 条 / 人工 1 项(controller 实装验证)
       挡谁:无(T22 冒烟的前置修复)
 
+- [x] **T25 projects 弹层改 openOverlay**
+      事项:I3
+      交付:`projects` mod 的六个弹层(agent 菜单、项目/会话菜单、确认框、重命名、建 worktree)全部从静默失效的 `window.open_dialog` 迁到 `openOverlay`,点项目行「+」「⋯」与右键真的出层。
+      主测层:人工测试
+      测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 1 项(controller 真机探针 + 截图)
+      挡谁:T26、T22
+- [x] **T26 panels 弹层改 openOverlay + 弹层健壮性**
+      事项:I3
+      交付:`soloport-panels` 的丢弃确认 / 分支切换 / 新建分支三个弹层改 `openOverlay`;分支列表读不到时保留弹层并显示 git 原文;`location()` 在 init 期为空时重试。
+      主测层:人工测试
+      测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 1 项(controller 真机探针 + 截图)
+      挡谁:T22
+
 ## 依赖
 
 事项内:`T1 → T2 → T3 → T4 → T5 → T6 → T7` 串行;`T8 → T9 → T10 → T11 → T12`,T13~T18 只依赖 T12 的菜单样式惯例,按串行纪律排在后面。
@@ -385,6 +398,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费;T16:rail 形态没有设置入口(空态与标题行各有一处)、`DEFAULT_THEME` 兜底会把 `github-dark` 卡画成已选中、5 色横条第 3/5 格同色(accent 即 ansi4,契约所定)、两控件并发写的回包可能闪一次旧值、自绘控件无 a11y 语义、`cli.js` 双副本有漂移风险;T17:T20 要给 `soloport-chrome` 块补 `window_drag:true`、Ctrl+N 消费走 1s 采样泵有延迟、`soloport.selectedProject` 只在添加/聚焦时写(点选既有项目行不更新)、macOS 系统三灯不走 T17 关闭确认(目标平台 Windows);T18:macOS AppleScript 正文换行未处理、系统通知退出码 0 不等于真的显示(AUMID/专注助手)
 - 挂起清单补记(T20) | `soloport-tabs/main.js` 的 `// Why` 有一行悬在 selection 同步块上方(应挪到 `compact` 处)、`validate.ts` 的 `validateLayoutMods` docstring 未提固定值判据;`preview` 仍指 `mods/sheet-tabs/preview.svg`(分发包若无该目录则布局选择器缺缩略图,不影响加载);`SHIPPED_MODS` 与 0.1.20 绑定且 `existsSync` 把同名空目录也算存在;`props.bare` 去掉后是否「框套框」、克隆引用的出厂 svg 与根 `toast` 能否运行时生效、`herdr-app check` 盖不住的视觉项,全部留 T22 冒烟
 - 挂起清单补记(T21) | `dist.mjs`:异常分支里再 `rm` 可能二次抛出、`home` 黑名单只认两个文件名(`layouts/`/`themes/` 只查存在性不查内容)、未检 `cli/dist` 是否过期(改了 CLI 源码没重 build 会打进旧产物)、`Rename` 未检错、`set` 未加引号(路径含 `&` 会断);`make-installer`:`VI_VERSION` 对预发布版本可能非法、`.nsi` 的 ANSI/1024 字符假设、`scripts/*.mjs` 触发 19 条 `explicit-function-return-type` error(建议单开 chore 给 `**/*.mjs` 关该规则);`Soloport.cmd` 的中文 `rem` 行在 GBK 代码页下是乱码(仅乱码、不改语义);**新安装器与旧 Electron 版装到同一 `%LOCALAPPDATA%\Programs\Soloport`、写同一 HKCU 卸载键**,T22 装之前必须先裁决「先卸旧版」还是「改安装目录」
+- 挂起清单补记(T25/T26) | 每次启动右下角都会弹 herdr 自带的「Updated to 0.1.20 / What changed」更新说明 toast(`home/update-notes.json` 的 `presented` 一直为空),观感上像产品在自更新,要不要预置「已看过」标记待定;agent 菜单 popup 的高度按缓存行数算(`9*30+70`),缓存未填充时用满 9 行;弹层 `init` 期 `location()` 为空是**核心上报时机**问题(本轮用 10×100ms 重试绕过,根因未查);T25/T26 只有自审 + 真机截图,没有独立 reviewer(弹层全部重写,门 3 终审要看一眼);`openOverlay` 的 `modal` 对 Esc 无效(宿主仍允许 Esc 关闭提交中的弹层)
 - T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
@@ -551,3 +565,19 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. herdr 的布局只在 `shared("layout")` 里选,缺省是出厂 `main`;任何「首启即产品布局」都靠随包 `shared.json` 预置,别再试着覆盖 `layouts/main.json`(出厂布局每次启动被重写)
     2. 往 `settings.json` 里写 Windows 路径一律要 JSON 双反斜杠;安装器侧的路径来自 `$INSTDIR` 运行时值,必须先转义。`validate-home` 只能查已落盘的文件,安装期产物要用「装到临时目录再校验」这条路验
     3. 校验口径补齐后,`settings.error` 是否出现是安装冒烟最灵敏的信号(herdr 会把被拒收的原因写在该文件里)
+- T25 projects 弹层改 openOverlay | 完成 | commit 待回填(下一条 docs 提交)
+  - 症状(用户 2026-12-06 真机):点项目行「+」「⋯」与右键菜单没有任何反应
+  - 根因(真机探针证实):`window.open_dialog` 在 mod 沙箱里是**存在但不生效**的函数——调用不抛错、不画任何东西、`herdr-app status` 的 `overlays` 与 `errors` 都空;同一探针里 `openOverlay({ mod: "soloport-settings", ... })` 立刻渲染出设置弹窗。T10/T12 的弹层因此全部是死入口
+  - 修复:六个弹层改为「自己的 mod 作为 overlay」——`main.js` 的 `init(props, cx)` 按 `props().menu` / `props().dialog` 分派建视图状态,`render` 按 props 分派渲染;菜单 `kind:"popup"` + `frame:"none"`(不让宿主框与自绘框叠两层),确认/重命名/建 worktree `kind:"dialog"` + `modal:true`;关闭只关自己那层
+  - 证据:`grep open_dialog` 在 `home/mods/projects/*.js` 归零;`herdr-app check home/mods/projects` exit 0 零告警;目录 tsc 与基线 60 条逐条一致(`TS2304/2305` = 0);controller 真机探针逐张截图:agent 菜单(9 行、已装在前带数字键、未装灰显)、项目菜单(7 项 + 分隔线 + 移除项目)、删除确认(标题/说明/取消/确认)、重命名(预填并全选)全部正常
+  - 基线:c82d5bfb(工作区)
+  - 评审:自审(非独立) + 真机截图验收(实现由 implementer subagent 完成,报告 `.review/T25-report.md`)
+- T26 panels 弹层改 openOverlay + 弹层健壮性 | 完成 | commit 待回填(同上)
+  - 修复:`soloport-panels` 的丢弃确认 / 分支切换 / 新建分支三处弹层同样改 `openOverlay`(props:`{dialog:"discard",path}` / `{dialog:"branch",current}` / `{dialog:"new-branch"}`),`open_dialog` 归零
+  - 真机探针发现并修掉两个新问题:①分支列表读失败时原实现直接关层(表现为"点了没反应"),改成保留弹层并在列表区显示 git 原文;②弹层 `init` 里 `location()` 可能还没拿到 spaces/panes(cwd 为 null),git 于是在应用目录里跑并报 `not a git repository` → 改成在任务里重试到有目录为止,仍为空则提示「未选择目录」
+  - 证据:截图确认新建分支(输入框 + 取消/新建)、分支切换(搜索框 + 分支列表,当前分支标「当前」)正常;`herdr-app check home/mods/soloport-panels` exit 0;`corepack pnpm -C cli test` 102 passed、根 `pnpm test` 420 passed、`pnpm typecheck` exit 0;重打 `dist/Soloport-Setup-0.1.0.exe`
+  - 评审:自审(非独立) + 真机截图验收(implementer 报告 `.review/T26-report.md`,后两个健壮性问题由 controller 微改动收掉)
+  - 结论:
+    1. mod 弹层的唯一载体是 `openOverlay`;`window.open_dialog` 永远静默失败,别再写回去(已写进 spec「弹层唯一载体」)
+    2. 弹层副本的 `props()` 是唯一状态入口,弹层里做的事不要在 init 期读全局活数据(spaces/panes 可能还没上报),要么重试要么在动作时现读
+    3. 真机验收弹层靠「controller 用探针 openOverlay + `herdr-app shot` 截图」这条路,比桩宿主可靠(桩当初伪造了 global window,把这类问题全掩盖了)

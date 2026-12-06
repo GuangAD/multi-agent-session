@@ -1,15 +1,17 @@
-// 两类右键菜单(T12,spec 模块契约 projects.projectMenu;brief 第 5 节第 30、31、63、64、65 条)。
+// 两类右键菜单(T12;T25 起改由 openOverlay 的 popup 弹层承载,
+// spec 模块契约 projects.projectMenu;brief 第 5 节第 30、31、63、64、65 条)。
 // 项目行七项(新建会话 / 导入历史会话 / 建 worktree 会话 / 重命名项目 / 在资源管理器中打开 /
 // 在终端中打开 / 移除项目…),会话行五项(打开 / 重命名 / 复制工作目录 / 在资源管理器中打开 /
 // 删除会话…);「⋯」按钮打开同一张项目菜单(不另做一套)。不可用项 disabled 而不是隐藏;
 // 唯一例外是「建 worktree 会话」:is-root 为假(或还不知道)时整项隐藏。
 //
-// 载体复用 T10 的弹层骨架(gpui-kit 原生 dialog:window.open_dialog + focus_handle + 方向键/回车/Esc)。
-// 不写成 `openOverlay({mod:"projects", props:{menu}})` 的原因:T10 已裁定 —— 那样要 main.js 在
-// render 里按 props().menu 分支,而 T12 只获准在 main.js 加两行命令循环。
-// 破坏性动作委托 confirm-dialogs.js(confirm 走完再经 nextCommand 回到 handleCommand);
-// 重命名委托 rename-dialog.js 的自绘输入层(修复轮 1:C1,输入文本不经 nextCommand 回传)。
-// 本文件只管「条目表 + 弹层 + 打开目录」。
+// T25 载体:openOverlay({ mod: "projects", kind: "popup", width, height, props: { menu: "project" | "session", … } }),
+// 视图状态由 main.js 的 init 经 createMenuOverlay() 建在 overlay 实例上,render 经
+// props().menu 分派到 renderMenuOverlay()。关闭只关自己这层(closeOverlay(props().overlay));
+// Esc 归宿主。旧载体(gpui-kit 的 Window 对话框 API)在 herdr 0.1.20 的 mod 沙箱里静默无效,已弃用。
+//
+// 破坏性动作委托 confirm-dialogs.js(先关本菜单,再 openOverlay 出确认框;确认后由那层执行动作);
+// 重命名委托 rename-dialog.js 的自绘输入层。本文件只管「条目表 + 弹层 + 打开目录」。
 //
 // 导入历史会话是本文件唯一不关菜单的动作:耗时期间菜单项显示「导入中…」并禁用重复点击,
 // 结果由 toast 报告(菜单留着等用户 Esc,避免导入结束时误关后来打开的别的弹层)。
@@ -18,7 +20,7 @@
 // 无顶层 await、run() 恒返回 null;记录与 CLI 交互全部经 ./cli.js 与 confirm-dialogs.js。
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, notify, shared, theme, window as windowInfo } from "herdr";
+import { checking, closeOverlay, exec, notify, openOverlay, shared, theme, window as windowInfo } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { AGENTS_KEY, openAgentMenu } from "./new-session.js";
 import { openSessionById } from "./open.js";
@@ -34,6 +36,12 @@ import { openRenameDialog } from "./rename-dialog.js";
 /** 菜单宽度(与 T10 的 agent 菜单同量级;菜单自己用,不导出)。 */
 const MENU_WIDTH = 232;
 const MENU_ROW_H = 30;
+const MENU_CHROME_H = 10;      // 容器 p(5) 的上下内边距
+
+/** 弹层行数:项目菜单七项 + 分隔线(「建 worktree 会话」隐藏时留一行余量),会话菜单五项 + 分隔线。
+ *  高度 = 行数 × 30 + 10(每行 30px + 容器内边距);分隔线只占 9px,余量正好兜住。 */
+const PROJECT_MENU_ROWS = 8;
+const SESSION_MENU_ROWS = 6;
 
 /**
  * 契约数据结构节的 MenuItem(逐字形状,不得改)。
@@ -51,9 +59,18 @@ function palette() {
   return /** @type {Record<string, any>} */ (theme());
 }
 
-/** 关掉本菜单(gpui 的 dialog 是窗口根上的一层栈,close_dialog 关最上面那层 = 我们的菜单)。 */
-function closeMenu() {
-  window.close_dialog();
+/** 重绘本层;这一层若已被宿主关掉(Esc),notify 会抛,不该冒到宿主的 errors。 */
+function repaint(cx) {
+  try {
+    cx.notify();
+  } catch {
+    // 弹层已关:导入/读取的结果只由 toast 与日志报告
+  }
+}
+
+/** 关掉本菜单这一层 popup:overlay id 由宿主注入,拿不到就不动作(不猜、不去关别人那层)。 */
+function closeMenu(state) {
+  if (state && typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
 }
 
 /** 程序表缓存里一个已安装 agent 都没有时,「新建会话」禁用(缓存为空 = 还没检测过,不禁用)。 */
@@ -63,8 +80,7 @@ function noInstalledAgent() {
   return !cached.some((agent) => agent && agent.installed === true);
 }
 
-/** 当前平台:herdr 的 window() 在 check 期间为 null;`window` 为全局(open_dialog 在它上面),
- *  所以从 herdr 导入时改名为 windowInfo,不遮蔽全局。 */
+/** 当前平台:herdr 的 window() 在 check 期间为 null,故从 herdr 导入时改名为 windowInfo。 */
 function platformName() {
   const info = windowInfo();
   return info && typeof info.platform === "string" ? info.platform : null;
@@ -141,11 +157,12 @@ function copyText(cx, text, title) {
  * 用途:声明一个项目行的右键条目表(契约函数节 projectMenu)。
  * 怎么用:纯函数;可用条件在调用时求值(isRepoRoot / 是否正在导入 / 是否装了 agent)。
  *   不可用项 disabled 而不是隐藏;「建 worktree 会话」按 isRepoRoot 整项隐藏。
- *   env.importNow 是菜单自己给「导入历史会话」的落地函数(要显示「导入中…」,动作必须落在菜单里);
+ *   env.close 关掉承载这张表的 popup(T25:overlay id 在菜单状态上,条目表只拿到关闭函数);
+ *   env.importNow 是菜单自己给「导入历史会话」的落地函数(要显示「导入中…」,动作必须落在菜单里),
  *   缺它时该项 disabled(只有打开菜单的那条路会给)。
  * 出错时:不抛;id/name/path 缺字段按空串(项照出,只是相关动作禁用)。
  * @param {{id?: string, name?: string, path?: string}} p
- * @param {{isRepoRoot?: boolean, importing?: boolean, noAgent?: boolean, importNow?: (cx: import("gpui-kit").Context) => void}} env
+ * @param {{isRepoRoot?: boolean, importing?: boolean, noAgent?: boolean, importNow?: (cx: import("gpui-kit").Context) => void, close?: () => void}} env
  * @returns {MenuItem[]}
  */
 export function projectMenu(p, env) {
@@ -153,15 +170,16 @@ export function projectMenu(p, env) {
   const name = p && typeof p.name === "string" ? p.name : "";
   const path = p && typeof p.path === "string" ? p.path : "";
   const state = env && typeof env === "object" ? env : {};
+  const close = typeof state.close === "function" ? state.close : () => {};
   const importing = state.importing === true;
   const items = [
     /** @type {MenuItem} */ ({
       id: "new-session",
       label: "新建会话",
       disabled: state.noAgent === true || id === "",
-      run: (cx) => {
-        closeMenu();
-        openAgentMenu({ projectId: id, path }, cx);
+      run: () => {
+        close();
+        openAgentMenu({ projectId: id, path });
       }
     }),
     /** @type {MenuItem} */ ({
@@ -180,7 +198,7 @@ export function projectMenu(p, env) {
             label: "建 worktree 会话…",
             disabled: id === "",
             run: () => {
-              closeMenu();
+              close();
               openCreateWorktreeConfirm(id, name);
             }
           })
@@ -190,10 +208,9 @@ export function projectMenu(p, env) {
       id: "rename-project",
       label: "重命名项目",
       disabled: id === "",
-      run: (cx) => {
-        closeMenu();
-        // 修复轮 1 的 C1:自绘单输入弹层(prompt 的文本经 nextCommand 回不来)
-        openRenameDialog({ kind: "project", id, value: name }, cx);
+      run: () => {
+        close();
+        openRenameDialog({ kind: "project", id, value: name });
       }
     }),
     /** @type {MenuItem} */ ({
@@ -201,7 +218,7 @@ export function projectMenu(p, env) {
       label: "在资源管理器中打开",
       disabled: path === "",
       run: () => {
-        closeMenu();
+        close();
         revealFolder(path);
       }
     }),
@@ -210,7 +227,7 @@ export function projectMenu(p, env) {
       label: "在终端中打开",
       disabled: path === "",
       run: () => {
-        closeMenu();
+        close();
         openFolderInTerminal(path);
       }
     }),
@@ -220,7 +237,7 @@ export function projectMenu(p, env) {
       label: "移除项目…",
       disabled: id === "",
       run: () => {
-        closeMenu();
+        close();
         openRemoveProjectConfirm(id, name);
       }
     })
@@ -230,11 +247,12 @@ export function projectMenu(p, env) {
 
 /**
  * 用途:声明一个会话行的右键条目表(完成标准 1 的五项 + 分隔线)。
- * 怎么用:纯函数;s 是 CLI 的会话记录(session get 的原样条目),env.projectPath 是项目目录。
+ * 怎么用:纯函数;s 是 CLI 的会话记录(session get 的原样条目),env.projectPath 是项目目录,
+ *   env.close 关掉承载这张表的 popup(T25)。
  *   工作目录 = 该会话自己的 worktree 目录,否则项目目录(契约「复制工作目录」)。
  * 出错时:不抛;s 缺字段按空串(相关项 disabled)。
  * @param {{id?: string, title?: string, worktree?: {path?: string} | null}} s
- * @param {{projectPath?: string}} env
+ * @param {{projectPath?: string, close?: () => void}} env
  * @returns {MenuItem[]}
  */
 export function sessionMenu(s, env) {
@@ -242,6 +260,7 @@ export function sessionMenu(s, env) {
   const title = s && typeof s.title === "string" ? s.title : "";
   const worktreePath = s && s.worktree && typeof s.worktree.path === "string" ? s.worktree.path : "";
   const projectPath = env && typeof env.projectPath === "string" ? env.projectPath : "";
+  const close = env && typeof env.close === "function" ? env.close : () => {};
   const folder = worktreePath !== "" ? worktreePath : projectPath;
   return [
     /** @type {MenuItem} */ ({
@@ -249,7 +268,7 @@ export function sessionMenu(s, env) {
       label: "打开",
       disabled: id === "",
       run: (cx) => {
-        closeMenu();
+        close();
         // 点击本身不等待(T11 的既有口径);任务不属于菜单,故 owner: null
         cx.spawn(async (acx) => {
           await openSessionById(id, acx);
@@ -260,9 +279,9 @@ export function sessionMenu(s, env) {
       id: "rename-session",
       label: "重命名",
       disabled: id === "",
-      run: (cx) => {
-        closeMenu();
-        openRenameDialog({ kind: "session", id, value: title }, cx);
+      run: () => {
+        close();
+        openRenameDialog({ kind: "session", id, value: title });
       }
     }),
     /** @type {MenuItem} */ ({
@@ -270,7 +289,7 @@ export function sessionMenu(s, env) {
       label: "复制工作目录",
       disabled: folder === "",
       run: (cx) => {
-        closeMenu();
+        close();
         copyText(cx, folder, "已复制工作目录");
       }
     }),
@@ -279,7 +298,7 @@ export function sessionMenu(s, env) {
       label: "在资源管理器中打开",
       disabled: folder === "",
       run: () => {
-        closeMenu();
+        close();
         revealFolder(folder);
       }
     }),
@@ -289,7 +308,7 @@ export function sessionMenu(s, env) {
       label: "删除会话…",
       disabled: id === "",
       run: () => {
-        closeMenu();
+        close();
         openDeleteSessionConfirm(id, title);
       }
     })
@@ -348,7 +367,12 @@ function menuRowElement(item, index, state, t) {
     .on_click((_event, cx) => chooseItem(state, index, cx));
 }
 
-/** 菜单内容:一层弹层里的条目表;键盘焦点由 openProjectMenu/openSessionMenu 建的 handle 承担。 */
+/**
+ * 用途:渲染菜单内容(由 main.js 的 render 按 props.menu 分派)。
+ * 怎么用:每次弹层重绘重跑;键盘焦点由 createMenuOverlay 建的 handle 承担;
+ * ↑/↓ 移动、Enter 执行;Esc 不在这里处理 —— 归宿主关最上层 popup(自己再关一次会关到别人那层)。
+ * @param {any} state createMenuOverlay 建的状态
+ */
 function renderMenu(state) {
   const t = palette();
   const items = state.items();
@@ -360,8 +384,6 @@ function renderMenu(state) {
         moveSelection(state, event.key === "down" ? 1 : -1);
       } else if (event.key === "enter") {
         chooseItem(state, state.at, cx);
-      } else if (event.key === "escape") {
-        closeMenu();
       } else {
         return;
       }
@@ -373,41 +395,8 @@ function renderMenu(state) {
       : menuRowElement(item, index, state, t))));
 }
 
-/**
- * 用途:打开项目行右键菜单(右键与「⋯」共用同一张表,完成标准 1)。
- * 怎么用:rows.js 的右键处理器与「⋯」锚点调用;先取项目记录 / 仓库根 / 导入态(只读 CLI),
- * 再开弹层并选中第一项。
- * 出错时:不抛;读不到项目记录时路径相关的两项保持 disabled,并记一行日志。
- * @param {string} projectId
- * @param {import("gpui-kit").Context} cx 事件处理器的 Context
- */
-export function openProjectMenu(projectId, cx) {
-  if (checking()) return; // herdr-app check 会真跑渲染链路:不弹层
-  if (typeof projectId !== "string" || projectId === "") return;
-  const state = {
-    projectId,
-    project: null,
-    isRepoRoot: false,
-    importRun: false,
-    at: -1,
-    handle: null,
-    items: () => projectMenu(
-      {
-        id: state.projectId,
-        name: state.project ? state.project.name : "",
-        path: state.project ? state.project.path : ""
-      },
-      {
-        isRepoRoot: state.isRepoRoot,
-        importing: state.importRun === true || isImporting(state.projectId),
-        noAgent: noInstalledAgent(),
-        importNow: (clickContext) => startMenuImport(state, clickContext)
-      }
-    )
-  };
-  // Why(修复轮 1 / I1):cx.notify() 只重绘本视图(这里是侧栏),弹层的内容函数只在弹层自己重绘时
-  // 重跑 —— 先开弹层再补数据会让「建 worktree 会话」与目录两项永远停在灰态。故先取完再开
-  // (与 worktree-dialog.js 的 openWorktreeDialog 同形);open_dialog 在任务里调用是合法的。
+/** 项目菜单的迟到数据:项目记录(name/path)与是否仓库根;取完选中第一项并重绘。 */
+function loadProjectMenuData(state, cx) {
   cx.spawn(async (acx) => {
     try {
       const data = await callCli(["project", "list"]);
@@ -425,10 +414,53 @@ export function openProjectMenu(projectId, cx) {
         console.log(`projects: 判不了项目是否仓库根:${cliErrorText(error)}`);
       }
     }
-    state.handle = acx.focus_handle();
-    window.open_dialog(() => renderMenu(state));
-    state.handle.focus();
     moveSelection(state, 1);
+    repaint(acx);
+  });
+}
+
+/** 会话菜单的迟到数据:会话记录(worktree/标题)与项目目录;取完选中第一项并重绘。 */
+function loadSessionMenuData(state, cx) {
+  cx.spawn(async (acx) => {
+    try {
+      const data = await callCli(["session", "get", "--id", state.session.id]);
+      if (data && data.session) state.session = data.session;
+    } catch (error) {
+      console.log(`projects: 右键菜单读会话失败:${cliErrorText(error)}`);
+    }
+    const projectId = state.session && typeof state.session.projectId === "string" ? state.session.projectId : "";
+    if (projectId !== "") {
+      try {
+        const data = await callCli(["project", "list"]);
+        const projects = Array.isArray(data?.projects) ? data.projects : [];
+        const project = projects.find((entry) => entry && entry.id === projectId) ?? null;
+        state.projectPath = project && typeof project.path === "string" ? project.path : "";
+      } catch (error) {
+        console.log(`projects: 右键菜单读项目目录失败:${cliErrorText(error)}`);
+      }
+    }
+    moveSelection(state, 1);
+    repaint(acx);
+  });
+}
+
+/**
+ * 用途:打开项目行右键菜单(右键与「⋯」共用同一张表,完成标准 1)。
+ * 怎么用:rows.js 的右键处理器与「⋯」锚点调用;经 openOverlay 开一层 popup(props.menu = "project"),
+ * 项目记录 / 仓库根 / 导入态在弹层自己的 init 任务里补(先开层,数据到了重绘)。
+ * 出错时:不抛;读不到项目记录时路径相关的两项保持 disabled,并记一行日志。
+ * @param {string} projectId
+ */
+export function openProjectMenu(projectId) {
+  if (checking()) return; // herdr-app check 会真跑渲染链路:不弹层
+  if (typeof projectId !== "string" || projectId === "") return;
+  openOverlay({
+    mod: "projects",
+    kind: "popup",
+    frame: "none",
+    width: MENU_WIDTH,
+    height: PROJECT_MENU_ROWS * MENU_ROW_H + MENU_CHROME_H,
+    props: { menu: "project", projectId }
   });
 }
 
@@ -450,52 +482,102 @@ function startMenuImport(state, cx) {
     } finally {
       state.importRun = false;
       // 修复轮 1 / M1:导入结束(成功或失败)都要重绘,否则「导入中…」会粘在菜单上
-      acx.notify();
+      repaint(acx);
     }
   }, { owner: null });
 }
 
 /**
  * 用途:打开会话行右键菜单(完成标准 1 的五项)。
- * 怎么用:rows.js 的右键处理器调用;行模型只有展示字段,菜单先 `session get` + `project list`
- * 补齐工作目录,再开弹层(title 先用行上的,到位后以后记录为准)。
+ * 怎么用:rows.js 的右键处理器调用;经 openOverlay 开一层 popup(props.menu = "session"),
+ * 工作目录在弹层自己的 init 任务里经 session get + project list 补齐(title 先用行上的)。
  * 出错时:不抛;记录取不到时「打开/重命名/删除」仍可用(只认 id),目录两项保持 disabled。
  * @param {{id: string, title?: string}} row 会话行(SessionRow 的 id/title)
- * @param {import("gpui-kit").Context} cx 事件处理器的 Context
  */
-export function openSessionMenu(row, cx) {
+export function openSessionMenu(row) {
   if (checking()) return;
   const sessionId = row && typeof row.id === "string" ? row.id : "";
   if (sessionId === "") return;
-  const state = {
-    session: { id: sessionId, title: row && typeof row.title === "string" ? row.title : "", worktree: null },
-    projectPath: "",
-    at: -1,
-    handle: null,
-    items: () => sessionMenu(state.session, { projectPath: state.projectPath })
-  };
-  // Why(修复轮 1 / I1):与 openProjectMenu 同因 —— 先取完记录与项目目录,再开弹层重算条目。
-  cx.spawn(async (acx) => {
-    try {
-      const data = await callCli(["session", "get", "--id", sessionId]);
-      if (data && data.session) state.session = data.session;
-    } catch (error) {
-      console.log(`projects: 右键菜单读会话失败:${cliErrorText(error)}`);
+  openOverlay({
+    mod: "projects",
+    kind: "popup",
+    frame: "none",
+    width: MENU_WIDTH,
+    height: SESSION_MENU_ROWS * MENU_ROW_H + MENU_CHROME_H,
+    props: {
+      menu: "session",
+      sessionId,
+      title: row && typeof row.title === "string" ? row.title : ""
     }
-    const projectId = state.session && typeof state.session.projectId === "string" ? state.session.projectId : "";
-    if (projectId !== "") {
-      try {
-        const data = await callCli(["project", "list"]);
-        const projects = Array.isArray(data?.projects) ? data.projects : [];
-        const project = projects.find((entry) => entry && entry.id === projectId) ?? null;
-        state.projectPath = project && typeof project.path === "string" ? project.path : "";
-      } catch (error) {
-        console.log(`projects: 右键菜单读项目目录失败:${cliErrorText(error)}`);
-      }
-    }
-    state.handle = acx.focus_handle();
-    window.open_dialog(() => renderMenu(state));
-    state.handle.focus();
-    moveSelection(state, 1);
   });
+}
+
+/**
+ * 用途:为一层项目/会话菜单弹层建状态(由 main.js 的 init 按 props.menu 调用)。
+ * 怎么用:焦点句柄在这里建并聚焦;项目菜单补项目记录与 is-root,会话菜单补记录与项目目录;
+ * 数据到之前条目照常出(路径相关项灰显),到位后选中第一项并重绘。
+ * @param {any} p 宿主给的 props(menu/projectId/sessionId/title/overlay)
+ * @param {import("gpui-kit").AsyncContext} cx init 给的 AsyncContext
+ */
+export function createMenuOverlay(p, cx) {
+  const overlay = p && typeof p.overlay === "string" ? p.overlay : "";
+  const handle = cx.focus_handle();
+  handle.focus();
+  const sessionMode = p && p.menu === "session";
+  const state = sessionMode
+    ? {
+        menu: "session",
+        overlay,
+        handle,
+        at: -1,
+        session: {
+          id: p && typeof p.sessionId === "string" ? p.sessionId : "",
+          title: p && typeof p.title === "string" ? p.title : "",
+          worktree: null
+        },
+        projectPath: "",
+        items: () => sessionMenu(state.session, {
+          projectPath: state.projectPath,
+          close: () => closeMenu(state)
+        })
+      }
+    : {
+        menu: "project",
+        overlay,
+        handle,
+        at: -1,
+        projectId: p && typeof p.projectId === "string" ? p.projectId : "",
+        project: null,
+        isRepoRoot: false,
+        importRun: false,
+        items: () => projectMenu(
+          {
+            id: state.projectId,
+            name: state.project ? state.project.name : "",
+            path: state.project ? state.project.path : ""
+          },
+          {
+            isRepoRoot: state.isRepoRoot,
+            importing: state.importRun === true || isImporting(state.projectId),
+            noAgent: noInstalledAgent(),
+            importNow: (clickContext) => startMenuImport(state, clickContext),
+            close: () => closeMenu(state)
+          }
+        )
+      };
+  if (checking()) return state; // check 只建状态,不 exec
+  if (sessionMode) {
+    if (state.session.id !== "") loadSessionMenuData(state, cx);
+  } else if (state.projectId !== "") {
+    loadProjectMenuData(state, cx);
+  }
+  return state;
+}
+
+/**
+ * 用途:渲染项目/会话菜单(由 main.js 的 render 按 props.menu 分派)。
+ * @param {any} state createMenuOverlay 建的状态
+ */
+export function renderMenuOverlay(state) {
+  return renderMenu(state);
 }

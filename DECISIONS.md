@@ -104,3 +104,9 @@
 - 状态:有效 · 2026-12-06 · 来源:用户裁决(装新版前发现 `%APPDATA%\soloport` 同时是旧 Electron 版的 userData,里面就有同名的 `store.json`)
 - 判断:新 CLI 的记录目录用 `%APPDATA%\soloport-cli\`,不用 `%APPDATA%\soloport\`。旧目录原样留给旧版数据与 Electron 缓存,不读、不写、不迁移(brief 非目标第 2 条「不迁移旧 Soloport 数据,从空开始」)。安装器卸载提问的路径随之改为 `%APPDATA%\soloport-cli`。brief 第 5 节第 87 条里写死的 `%APPDATA%\soloport` 与本条冲突,本轮 brief 冻结不改,门 3 收尾统一修订。
 - 波及:CLI 的 `storePaths` 默认路径、spec 的记录文件与安装器两段、安装器卸载文案、T21/T22 的卸载验收;将来若要与旧版合并数据,必须单开任务做显式迁移,不能靠共用文件。
+
+## J-018 mod 弹层唯一载体是 openOverlay
+
+- 状态:有效 · 2026-12-06 · 来源:真机实测(T25/T26 修复;`window.open_dialog` 在 mod 沙箱里存在但静默无效,桩宿主曾伪造 global window 掩盖了它)
+- 判断:mod 里的菜单与对话框一律 `openOverlay({ mod: <自己>, kind: "popup" | "dialog", width, height, frame?, modal?, props })`,内容由**自己这个 mod 作为 overlay 副本**渲染(`init(props, cx)` 按 props 建状态、`render` 按 props 分派),关闭 `closeOverlay(props().overlay)`,Esc 归宿主。`window.open_dialog` / `close_dialog` 一律不用。popup 加 `frame: "none"`,否则宿主框与自绘框叠两层。
+- 波及:任何新弹层;`herdr-app check` 与桩宿主都覆盖不到这条(它们不跑真窗口),验收只能真机 + 截图。

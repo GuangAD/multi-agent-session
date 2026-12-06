@@ -165,7 +165,7 @@ export function renderProjectRow(cx, p, state, t) {
     })
     .on_mouse_down("right", (_event, cx) => {
       cx.stop_propagation();
-      openProjectMenu(p.id, cx);
+      openProjectMenu(p.id);
     })
     .on_click(() => setCollapsed(p.id, !collapsed))
     .tooltip(collapsed ? `${name}(${p.count ?? 0})` : name)
@@ -176,11 +176,11 @@ export function renderProjectRow(cx, p, state, t) {
       .text_color(t.foreground)
       .child(name))
     .when(hovered && !collapsed, (el) => el
-      .child(rowAnchor("project-new", p.id, "+", "新建会话", t, (cx) =>
+      .child(rowAnchor("project-new", p.id, "+", "新建会话", t, () =>
         // 行模型(ProjectRow)没有项目路径:path 留空,菜单自己经 project list 补
-        openAgentMenu({ projectId: p.id, path: "" }, cx)))
-      .child(rowAnchor("project-more", p.id, "⋯", "更多", t, (cx) =>
-        openProjectMenu(p.id, cx))))
+        openAgentMenu({ projectId: p.id, path: "" })))
+      .child(rowAnchor("project-more", p.id, "⋯", "更多", t, () =>
+        openProjectMenu(p.id))))
     .when(collapsed, (el) => el
       .child(div().flex_none().text_size(11.5).text_color(t.dim)
         .child(String(p.count ?? 0)))
@@ -213,7 +213,7 @@ export function renderSessionRow(cx, row, opts, t) {
     .on_mouse_down("right", (_event, cx) => {
       // T12 会话菜单:右键与左键互不干扰(右键不开终端),先挡住冒泡再弹层
       cx.stop_propagation();
-      openSessionMenu({ id: safe.id, title }, cx);
+      openSessionMenu({ id: safe.id, title });
     })
     .on_click((_event, cx) => {
       // T11 接续接:活会话只聚焦,否则起终端续接并认领原记录(open.js)。任务经 cx.spawn 起,

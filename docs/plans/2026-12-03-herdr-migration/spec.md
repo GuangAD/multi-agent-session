@@ -312,6 +312,7 @@ interface AgentRowView {
 - **安装器**:NSIS 脚本经 `makensis`(构建期 devDependency)编出 `Soloport-Setup-<版本>.exe`;安装到 `%LOCALAPPDATA%\Programs\Soloport`(免管理员)、写开始菜单与桌面快捷方式(指向 `Soloport.cmd`)、在「应用和功能」登记卸载项;安装段把 `home/settings.json` 的 `core` 从组装机绝对路径改写成 `$INSTDIR\bin\hc.exe`( `$INSTDIR` 先转成 JSON 双反斜杠形态,否则整份 settings 被拒收);卸载时先 `MessageBox` 问是否删除 `%APPDATA%\soloport-cli`,默认不删;不写任何用户级环境变量。
 - **工作区**:`cli/` 作为 pnpm workspace 成员(根加 `pnpm-workspace.yaml`),单锁文件;根 vitest 的 `include` 只含 `src/**/*.test.ts`,不需要为 `cli/` 加排除项;CLI 自带 vitest 配置
 - **记录并发**:写命令在文件锁内重读整文件再写;锁文件 `<store>.lock`,内容为 pid + 时间戳;等待上限与僵尸阈值在任务契约里定死常量,失败以 `STORE_LOCKED` 退出。
+- **弹层唯一载体**:菜单与对话框一律 `openOverlay({ mod: <自己>, kind: "popup" | "dialog", width, height, frame?, modal?, props })`,关闭用 `closeOverlay(props().overlay)`;props 是弹层的状态入口,弹层副本在 `init` 建视图状态、`render` 按 props 分派。**`window.open_dialog` 在 mod 沙箱里存在但静默无效**(真机实测:调用不抛错、不画、`status` 的 `overlays` 与 `errors` 都空),禁止使用。
 - **mod 侧纪律**(来自 `AGENTS.md`,不可违反):不持有 `cx`;`cx.timer` 只在 `init()`;不用 `setTimeout`;不做顶层 `await`;`run()` 无返回值,新建 tab 用唯一名 + 轮询反查;`<mod>.<command>` 只到可见副本;`setWindowTitle` 每次启动重设;`init()` 在 `herdr-app check` 里真跑,写文件前判 `checking()`;改 `soloport-*` 之前先 toggle 关闭它的副本(直接删目录会留下关不掉的空 overlay,只能重建同名 stub 再 toggle)。
 - **mod 侧不引依赖**:`import` 仅 `gpui-kit`、`gpui-base`、`herdr` 与自身目录内相对路径;跨 mod 复用只能复制文件(herdr 不支持跨 mod 导入)。
 - **不碰的**:`src/` 的 Electron 实现、`.reference/` 快照、`~/.config/herdr-app` 里的出厂 mod 与 `AGENTS.md`、`herdr.d.ts`。

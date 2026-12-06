@@ -1,45 +1,49 @@
-// 菜单动作的确认与命令回调(T12,spec 模块契约 menu.actions 的破坏性半边)。
+// 菜单动作的确认与命令回调(T12;T25 起确认框改由本 mod 自己的 overlay dialog 承载,
+// spec 模块契约 menu.actions 的破坏性半边)。
 // 触点:项目/会话菜单把「删除会话 / 移除项目 / 建 worktree 会话 / 导入历史会话」委托到这里;
-// 破坏性三项先开出厂 confirm mod,确认后它 `run("projects.<命令>", args)` 把命令投回本 mod 的
-// nextCommand(),由 handleCommand 真正执行(brief 第 5 节第 30、31、63 条,plan.md T12 行)。
+// 破坏性三项先 openOverlay 一层 dialog(props.dialog = "confirm"),用户点「确认」后由那层
+// 直接执行动作(brief 第 5 节第 30、31、63 条,plan.md T12 行)。
 //
-// 命令与参数(不变量):
-//   confirm 的 command.name 只能是 projects.deleteSession | projects.removeProject |
-//   projects.createWorktree | projects.importSessions(T12 契约数据结构节)。修复轮 1 起就是这四条:
-//   重命名改走自绘输入层(rename-dialog.js),不再经 nextCommand 回传文本。
-//   projects.createWorktree 只负责「开始流程」:确认之后才弹名称输入;真正建目录在 worktree-dialog.js。
-//   导入历史会话不走 confirm(它不破坏任何东西),由项目菜单就地执行;projects.importSessions 是它的
-//   命令入口(keys.json / palette 这类「非菜单」发起方式),两条入口共用 importProjectHistory。
-//   nextCommand() 只回命令名、不回 args(herdr.d.ts),故开 confirm 之前把 { name, args } 写进
-//   shared(PENDING_KEY),命令到达时取出并清空;confirm 的 command.args 照传一份,便于人读日志。
+// T25 变更:旧载体是出厂 confirm mod + run("projects.<命令>") + nextCommand() 命令循环;
+// gpui-kit 的 Window 对话框 API 在 herdr 0.1.20 的 mod 沙箱里静默无效后,确认框也改成自绘 overlay:
+//   打开 = openOverlay({ mod: "projects", kind: "dialog", width, height,
+//                        props: { dialog: "confirm", title, detail, action, args } })
+//   确认 = 起任务(owner: null)执行 action,再 closeOverlay(props().overlay);取消/Esc = 不动作。
+//   命令面不再经 shared 暂存参数,也没有 nextCommand 循环(外部命令入口随之收掉,
+//   keys.json 里本来就没有 projects.* 的绑定)。
+//   action 三条:deleteSession{args:{sessionId}} / removeProject{args:{projectId}} /
+//   createWorktree{args:{projectId}}(后者确认后先 worktree is-root 再弹 worktree-dialog.js 的输入层)。
+//   导入历史会话不走 confirm(它不破坏任何东西),由项目菜单就地执行。
 //
 // 删会话顺序(brief 第 5 节第 12 条):终端在跑先 terminal.kill → 记录带 worktree 时 worktree remove
 // (脏改动被拒:透 git 原文并中止,不删记录)→ session remove --id。
 //
-// mod 纪律:无 npm、不持有 cx(cx 只作 startCommandLoop 的参数)、cx.timer 不用、无 setTimeout、
+// mod 纪律:无 npm、不持有 cx(cx 只作参数/事件处理器的 Context)、cx.timer 不用、无 setTimeout、
 // 无顶层 await、run() 恒返回 null;记录只经 ./cli.js 的 callCli 写;不读写 agent 存储、不自己存 JSON。
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
 import {
   checking,
+  closeOverlay,
   knownAgents,
-  nextCommand,
   notify,
   openOverlay,
   run,
-  setShared,
-  shared,
-  terminals
+  terminals,
+  theme
 } from "herdr";
 import { callCli, cliErrorText, normalizeAgentId } from "./cli.js";
 import { openWorktreeDialog } from "./worktree-dialog.js";
-
-/** 开 confirm 前暂存命令参数的共享键(契约钉死)。 */
-export const PENDING_KEY = "projects.pendingCommand";
 
 // 确认文案常量(前两条为契约数据结构节原文;建 worktree 那条同样写明不动 agent 存储与磁盘)。
 // 修复轮 1 在「移除项目」原文末尾补一句终端影响:该命令现在先关掉项目下的活终端(见 killProjectTerminals)。
 export const CONFIRM_DELETE_SESSION_DETAIL = "将删除该会话的记录。agent 的对话本体不会被删除,之后仍可从「导入」找回。";
 export const CONFIRM_REMOVE_PROJECT_DETAIL = "将移除该项目及其下的会话记录。磁盘文件与 agent 对话不受影响。该项目下正在运行的终端会被关闭。";
 export const CONFIRM_CREATE_WORKTREE_DETAIL = "将在该项目的 .worktree 下新建一份工作副本,并在其中开一个会话。磁盘文件与 agent 对话不受影响。";
+
+/** 确认框尺寸(设计值):标题 + 一段说明(最多两三行)+ 取消/确认两按钮。 */
+const DIALOG_WIDTH = 460;
+const DIALOG_HEIGHT = 200;
 
 /** 正在导入历史会话的项目集合:模块代码被所有副本共享,菜单据此显示「导入中…」并禁用重复点击。 */
 const importing = new Set();
@@ -74,9 +78,32 @@ function toastError(title, error) {
   notify({ title, body: errorText(error), level: "error" });
 }
 
-/** 开 confirm 之前登记参数:命令到达时 nextCommand() 只给命令名,args 只能从这里取。 */
-function remember(name, args) {
-  setShared(PENDING_KEY, { name, args });
+/** 主题 token 在 herdr 侧是 Record<string, string>,gpui 侧 bg/border 要 Color(`#${string}`):
+ *  在这里一次断言收口,新文件不新增类型面诊断(既有文件各自的同类噪声不动)。 */
+function palette() {
+  return /** @type {Record<string, any>} */ (theme());
+}
+
+/** 弹层按钮:disabled 时灰显且点击不生效(与 rename-dialog.js / worktree-dialog.js 同形)。 */
+function dialogButton(id, text, primary, disabled, t, onClick) {
+  const color = disabled ? t.dim : primary ? t.solid_foreground : t.foreground;
+  return h_flex().id(id).h(32).px(14).flex_none().items_center().rounded(8)
+    .border_1().border_color(primary && !disabled ? t.solid : t.input)
+    .bg(primary && !disabled ? t.solid : t.raised)
+    .text_size(12.5).text_color(color)
+    .when(!disabled, (el) => el.cursor_pointer().hover((style) => style.opacity(0.88)))
+    .on_click((_event, cx) => {
+      if (disabled) return;
+      onClick(cx);
+    })
+    .child(text);
+}
+
+/** 关掉本弹层一次并记账:任务结束时不再关第二次(Esc 已被宿主关掉时按 id 再关也是空操作)。 */
+function closeSelf(state) {
+  if (state.closed) return;
+  state.closed = true;
+  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
 }
 
 /** 记录读盘:右键菜单与命令都要项目目录/名称,行模型里没有(与 new-session.js 的私有同名函数同义)。 */
@@ -102,27 +129,28 @@ function worktreeName(worktree) {
   return worktree && typeof worktree.branch === "string" ? worktree.branch : "";
 }
 
-// —— 三个 confirm 调用点 ——
+// —— 三个 confirm 打开点 ——
 
 /**
  * 用途:删会话的确认弹窗(契约完成标准 2)。
- * 怎么用:菜单项「删除会话…」调用;确认后 confirm run("projects.deleteSession", { sessionId }),
- * 回到 handleCommand;取消什么都不做。
+ * 怎么用:菜单项「删除会话…」调用;确认后这层执行 deleteSession(sessionId),取消什么都不做。
  * @param {string} sessionId
  * @param {string} title 显示用会话标题(可为空)
  */
 export function openDeleteSessionConfirm(sessionId, title) {
+  if (checking()) return; // herdr-app check 会真跑渲染链路:不弹层
   const name = typeof title === "string" && title !== "" ? title : "该会话";
-  remember("deleteSession", { sessionId });
   openOverlay({
-    mod: "confirm",
+    mod: "projects",
     kind: "dialog",
-    width: 460,
-    height: 200,
+    width: DIALOG_WIDTH,
+    height: DIALOG_HEIGHT,
     props: {
+      dialog: "confirm",
       title: `删除会话「${name}」?`,
       detail: CONFIRM_DELETE_SESSION_DETAIL,
-      command: { name: "projects.deleteSession", args: { sessionId } }
+      action: "deleteSession",
+      args: { sessionId }
     }
   });
 }
@@ -133,48 +161,52 @@ export function openDeleteSessionConfirm(sessionId, title) {
  * @param {string} name 显示用项目名(可为空)
  */
 export function openRemoveProjectConfirm(projectId, name) {
+  if (checking()) return;
   const label = typeof name === "string" && name !== "" ? name : "该项目";
-  remember("removeProject", { projectId });
   openOverlay({
-    mod: "confirm",
+    mod: "projects",
     kind: "dialog",
-    width: 460,
-    height: 200,
+    width: DIALOG_WIDTH,
+    height: DIALOG_HEIGHT,
     props: {
+      dialog: "confirm",
       title: `移除项目「${label}」?`,
       detail: CONFIRM_REMOVE_PROJECT_DETAIL,
-      command: { name: "projects.removeProject", args: { projectId } }
+      action: "removeProject",
+      args: { projectId }
     }
   });
 }
 
 /**
- * 用途:建 worktree 会话的确认弹窗(契约完成标准 2)。确认后 handleCommand 先 worktree is-root
+ * 用途:建 worktree 会话的确认弹窗(契约完成标准 2)。确认后先 worktree is-root
  * 再弹名称/起点分支输入(worktree-dialog.js),真正建目录在输入提交之后。
  * @param {string} projectId
  * @param {string} name 显示用项目名(可为空)
  */
 export function openCreateWorktreeConfirm(projectId, name) {
+  if (checking()) return;
   const label = typeof name === "string" && name !== "" ? name : "该项目";
-  remember("createWorktree", { projectId });
   openOverlay({
-    mod: "confirm",
+    mod: "projects",
     kind: "dialog",
-    width: 460,
-    height: 200,
+    width: DIALOG_WIDTH,
+    height: DIALOG_HEIGHT,
     props: {
+      dialog: "confirm",
       title: `在「${label}」建 worktree 会话?`,
       detail: CONFIRM_CREATE_WORKTREE_DETAIL,
-      command: { name: "projects.createWorktree", args: { projectId } }
+      action: "createWorktree",
+      args: { projectId }
     }
   });
 }
 
-// —— 四条命令的实现 ——
+// —— 三条确认动作的实现 ——
 
 /**
  * 用途:删一条会话记录(契约完成标准 2、开发步骤 5)。
- * 怎么用:handleCommand 调用。顺序固定:终端在跑先 terminal.kill → 记录带 worktree 时
+ * 怎么用:确认框的「确认」调用。顺序固定:终端在跑先 terminal.kill → 记录带 worktree 时
  * worktree remove --project --name(脏改动被拒 = 透 git 原文并中止,不删记录)→ session remove --id。
  * 出错时:不抛;每一步失败 toast 中文并中止后续步骤(不留半删状态)。
  * @param {string} sessionId
@@ -317,8 +349,8 @@ async function importAgentIds() {
 /**
  * 用途:把一个项目下各 agent 的历史会话全量导入(完成标准 3),结束 toast
  * 「导入 n 条会话(跳过 m 条已存在)」。
- * 怎么用:项目菜单的「导入历史会话」与 handleCommand("importSessions") 共用;同一项目同时只跑一份,
- * 耗时期间 isImporting(projectId) 为真(菜单显示「导入中…」并禁用)。
+ * 怎么用:项目菜单的「导入历史会话」调用;同一项目同时只跑一份,耗时期间
+ * isImporting(projectId) 为真(菜单显示「导入中…」并禁用)。
  * 出错时:不抛;全部失败 → 错误 toast;部分失败 → 成功 toast 带警告正文。
  * @param {string} projectId
  */
@@ -374,14 +406,11 @@ export async function importProjectHistory(projectId) {
 
 /**
  * 用途:建 worktree 会话的第一步(契约开发步骤 4):先 worktree is-root 再交名称输入。
- * 怎么用:confirm 确认后的命令回调;is-root 为真才弹 worktree-dialog.js 的名称/起点分支输入。
- * 弹层与文本输入只能从活的宿主调用里建(window.open_dialog / InputState.new),所以 cx 由命令
- * 循环的任务一路传下来,本文件不留存它。
+ * 怎么用:确认框的「确认」调用;is-root 为真才 openOverlay 出 worktree-dialog.js 的名称/起点分支输入。
  * 出错时:不抛;判不了/非仓库根 → 中文 toast,不弹层。
  * @param {string} projectId
- * @param {import("gpui-kit").AsyncContext} cx 命令循环任务的 AsyncContext
  */
-async function startWorktreeFlow(projectId, cx) {
+async function startWorktreeFlow(projectId) {
   if (typeof projectId !== "string" || projectId === "") {
     notify({ title: "无法建 worktree 会话", body: "命令参数不全:缺少项目 id", level: "error" });
     return;
@@ -401,63 +430,110 @@ async function startWorktreeFlow(projectId, cx) {
     notify({ title: "不能建 worktree 会话", body: "项目目录不是 git 仓库根(brief 第 5 节第 63、64 条)", level: "warning" });
     return;
   }
-  await openWorktreeDialog(project, cx);
+  openWorktreeDialog(project);
 }
 
 /**
- * 用途:接住 confirm 回调来的命令(T12 契约函数节 handleCommand;命令面四条)。
- * 怎么用:由 startCommandLoop 的 nextCommand() 循环逐条调用;参数从 shared(PENDING_KEY) 取
- * (开 confirm 之前写入),取完即清空;缺失时按「参数不全」提示。
- * cx 是命令循环任务的 AsyncContext:只有「建 worktree 会话」要用它开弹层与文本输入,
- * 其余命令都不碰(契约签名 `handleCommand(name)` 的这个扩参见报告偏离节)。
- * 出错时:不抛(分派到的实现各自 toast 中文)。
- * @param {string} name
- * @param {import("gpui-kit").AsyncContext} cx
+ * 用途:执行确认框里按下的动作(三条)。
+ * 怎么用:confirmAndRun 的任务体调用;每条动作自己 toast,未知动作按「未知命令」提示。
+ * 出错时:上抛给调用方(toast 一行),不让单条异常吞掉。
+ * @param {string} action
+ * @param {any} args
  */
-export async function handleCommand(name, cx) {
-  const pending = shared(PENDING_KEY);
-  setShared(PENDING_KEY, null);
-  const record = pending && typeof pending === "object" ? /** @type {any} */ (pending) : null;
-  const args = record && record.args && typeof record.args === "object" ? /** @type {any} */ (record.args) : null;
-  if (args === null) {
-    notify({ title: "命令参数不全", body: `没有找到「${String(name)}」的参数,请从菜单重新发起`, level: "error" });
-    return;
-  }
-  switch (name) {
+async function runConfirmedAction(action, args) {
+  const safe = args && typeof args === "object" ? args : {};
+  switch (action) {
     case "deleteSession":
-      await deleteSession(args.sessionId);
+      await deleteSession(safe.sessionId);
       return;
     case "removeProject":
-      await removeProject(args.projectId);
+      await removeProject(safe.projectId);
       return;
     case "createWorktree":
-      await startWorktreeFlow(args.projectId, cx);
-      return;
-    case "importSessions":
-      await importProjectHistory(args.projectId);
+      await startWorktreeFlow(safe.projectId);
       return;
     default:
-      notify({ title: "未知命令", body: `本 mod 不认「${String(name)}」,已忽略`, level: "error" });
+      notify({ title: "未知命令", body: `本 mod 不认「${String(action)}」,已忽略`, level: "error" });
   }
 }
 
 /**
- * 用途:起 nextCommand() 循环(契约开发步骤 4;循环体与命令分发都在本文件,main.js 只调一次)。
- * 怎么用:main.js 的 init() 调用(命令只送到 shown 副本,侧栏 View 就是它);checking() 时不启动
- * (herdr-app check 会真跑 init);任务归侧栏 View 所有,视图重挂时随旧循环一起收掉。
- * 单条命令的失败就地 toast,不让一次异常结束整个循环。
+ * 确认:先起任务(owner: null,任务不属于即将关掉的弹层),再关本层。
+ * @param {any} state
+ * @param {import("gpui-kit").Context} cx 事件处理器的 Context(只在本函数内用)
+ */
+function confirmAndRun(state, cx) {
+  if (state.closed) return;
+  const action = state.action;
+  const args = state.args;
+  state.closed = true;
+  cx.spawn(async () => {
+    try {
+      await runConfirmedAction(action, args);
+    } catch (error) {
+      toastError("项目管理命令失败", error);
+    }
+  }, { owner: null });
+  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
+}
+
+/**
+ * 用途:确认框内容:标题 + 说明 + 取消/确认;内容函数每次重绘重跑,状态全在 state 上。
+ * 键盘:Enter 确认(FocusHandle 在外层),Esc 归宿主(dialog 的 Esc 关最上层弹层)。
+ * @param {any} state
+ */
+function renderDialog(state) {
+  const t = palette();
+  return v_flex().id("projects-confirm-dialog")
+    .track_focus(state.handle)
+    .on_key_down((event, cx) => {
+      if (event.key !== "enter" || state.closed) return;
+      confirmAndRun(state, cx);
+      cx.stop_propagation();
+    })
+    .w_full().min_h(0).p(18).gap(2)
+    .bg(t.popover).text_color(t.foreground)
+    .child(h_flex().items_center()
+      .child(div().flex_1().text_size(15).font_semibold().child(state.title))
+      .child(div().text_size(11).text_color(t.dim).child("Esc")))
+    .child(div().pt(10).min_w(0).text_size(12).text_color(t.dim).child(state.detail))
+    .child(h_flex().pt(16).gap(8).justify_end()
+      .child(dialogButton("projects-confirm-cancel", "取消", false, state.closed, t, () => closeSelf(state)))
+      .child(dialogButton(
+        "projects-confirm-ok",
+        "确认",
+        true,
+        state.closed,
+        t,
+        (cx) => confirmAndRun(state, cx)
+      )));
+}
+
+/**
+ * 用途:为一层确认框弹层建状态(由 main.js 的 init 按 props.dialog === "confirm" 调用)。
+ * 怎么用:标题/说明/动作都从宿主注入的 props 取;焦点句柄在这里建并聚焦(Enter 可用)。
+ * @param {any} p 宿主给的 props(dialog/title/detail/action/args/overlay)
  * @param {import("gpui-kit").AsyncContext} cx init 给的 AsyncContext
  */
-export function startCommandLoop(cx) {
-  if (checking()) return;
-  cx.spawn(async (acx) => {
-    for (;;) {
-      const name = await nextCommand();
-      try {
-        await handleCommand(name, acx);
-      } catch (error) {
-        toastError("项目管理命令失败", error);
-      }
-    }
-  });
+export function createConfirmDialog(p, cx) {
+  const state = {
+    title: p && typeof p.title === "string" && p.title !== "" ? p.title : "确认操作",
+    detail: p && typeof p.detail === "string" ? p.detail : "",
+    action: p && typeof p.action === "string" ? p.action : "",
+    args: p && p.args && typeof p.args === "object" ? p.args : {},
+    overlay: p && typeof p.overlay === "string" ? p.overlay : "",
+    closed: false,
+    handle: null
+  };
+  state.handle = cx.focus_handle();
+  state.handle.focus();
+  return state;
+}
+
+/**
+ * 用途:渲染确认框(由 main.js 的 render 按 props.dialog === "confirm" 分派)。
+ * @param {any} state createConfirmDialog 建的状态
+ */
+export function renderConfirmDialog(state) {
+  return renderDialog(state);
 }

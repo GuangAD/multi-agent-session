@@ -4,35 +4,35 @@
 // EditorState 在渲染相位建会被宿主拒绝,高亮会被静默丢掉);VS Code 打开复用 openInVSCode。
 // 焦点纪律(brief 第 7 节 I2 第 18 条):列表行、工具条、diff 行只用 on_click / on_mouse_down /
 // on_hover,不取 focus handle、不调 focus;可聚焦的只有底部提交信息输入框与用户点开的弹层。
-// 弹层动作改的是本部件状态(forceRefresh 标记),由 500ms 定时器带本部件的 cx 去强制刷新——
-// 弹层是独立 view,它的 cx.notify() 只重绘弹层,拿它通知本部件是错的。
+// T26:丢弃确认改由本文件的自绘 dialog 弹层承载(main.js 按 props().dialog === "discard" 分派)——
+// 弹层是独立 view、不闭包捕获本部件状态:行内按钮只把 path 交给 openOverlay,确认后那层自己定位
+// 仓库根并跑 `git restore`。旧载体(gpui-kit 的 Window 对话框 API)在 herdr 0.1.20 的 mod 沙箱里
+// 静默无效,已弃用;关闭只关自己那层(closeOverlay(props().overlay)),动作执行前先关层,Esc 归宿主。
+// 刷新:弹层写的是磁盘,本部件靠自己的 watch(仓库根)+ 500ms 节拍 / 10 秒兜底轮询刷新,
+// 不再由弹层设置标记(拿弹层的 cx.notify() 通知本部件本来就是错的)。
 // mod 纪律:不持有 cx、cx.timer 只在构造里注册、无 setTimeout、无顶层 await、run() 恒返回 null。
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { checking, props, readTextFile, settings, theme, watchFolder, window as windowInfo } from "herdr";
+import { checking, closeOverlay, notify, openOverlay, props, readTextFile, settings, theme, watchFolder, window as windowInfo } from "herdr";
 import { location, materializeImage } from "./files-tree.js";
 import { IMAGE_EXT, NOTICE, extOf, primePreview, renderPreview } from "./files-preview.js";
 import { openInVSCode } from "./editor.js";
 import { commit as commitStaged, currentBranch, discardFile, repoRoot, stageFile, unstageFile } from "./git-ops.js";
 import { diffView, readChanges, readDiff, renderDiff } from "./changes-diff.js";
-import { openBranchPopup, openCreateBranchDialog, renderBranchBar } from "./changes-branches.js";
+import { openBranchDialog, openNewBranchDialog, renderBranchBar } from "./changes-branches.js";
 
 /** 兜底轮询间隔(契约 REFRESH_MS):目录监听拿不到的改动最迟 10 秒出现。 */
 const REFRESH_MS = 10_000;
 /** 定时器节拍:每 500ms 判一次是否到期(与 Files 部件同款)。 */
 const TICK_MS = 500;
+/** 丢弃确认弹层尺寸(设计值):标题 + 一行说明 + 路径 + 取消/丢弃两按钮(与确认框同量级)。 */
+const DISCARD_DIALOG_WIDTH = 460;
+const DISCARD_DIALOG_HEIGHT = 200;
 
 /** 主题 token 在 herdr 侧是 Record<string, string>,gpui 侧 bg/border 要 Color(`#${string}`):
  *  在这里一次断言收口,新文件不新增类型面诊断(与 rename-dialog.js 的 palette() 同款)。 */
 function palette() {
   return /** @type {Record<string, any>} */ (theme());
-}
-
-/** 弹层方法挂在**全局** `window` 上(gpui-kit 的 `declare var window: Window`),不在 herdr 导出里:
- *  herdr 的 `window()` 是读数函数(返回窗口快照),从 herdr 导入同名符号会把全局 window 遮蔽掉,
- *  所以读数走别名 `windowInfo()`,弹层只从 `globalThis.window` 取(评审 C1)。 */
-function dialogs() {
-  return /** @type {any} */ (globalThis.window);
 }
 
 /** 面板上下文的签名:目录或机器变了就重建状态(与 files-tree.js 同一个 key)。 */
@@ -75,14 +75,19 @@ function actionButton(id, text, t, onClick) {
     .child(text);
 }
 
-/** 关掉本弹层一次并记账:任务结束时不再关第二次(可能关到别人那层)。 */
+/** 关掉本层的 overlay id(拿不到就不动作:不猜、不去关别人那层)。 */
+function closeLayer(state) {
+  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
+}
+
+/** 关掉本弹层一次并记账:取消按钮用;动作路径直接记账 + closeLayer(动作归属于已关掉的弹层)。 */
 function closeSelf(state) {
   if (state.closed) return;
   state.closed = true;
-  dialogs().close_dialog();
+  closeLayer(state);
 }
 
-/** 弹层按钮:disabled 时灰显且点击不生效(丢弃期间显示「丢弃中…」)。 */
+/** 弹层按钮:disabled 时灰显且点击不生效。 */
 function dialogButton(id, text, primary, disabled, t, onClick) {
   const color = disabled ? t.dim : primary ? t.solid_foreground : t.foreground;
   return h_flex().id(id).h(32).px(14).flex_none().items_center().rounded(8)
@@ -99,49 +104,58 @@ function dialogButton(id, text, primary, disabled, t, onClick) {
 
 /**
  * 用途:丢弃的二次确认(自绘弹层,完成标准 1 的「丢弃(丢弃二次确认)」)。
- * 怎么用:路径由闭包带进弹层(state.path);确认后跑 `git restore <path>`,成功把 part.forceRefresh
- *   交给部件的定时器去刷新,失败把 git 原文留在弹层里。
+ * 怎么用:行内「丢弃」调用;经 openOverlay 开一层 dialog(props.dialog = "discard",path 随 props
+ *   进来),弹层状态与焦点句柄由 createDiscardDialog 在实例上建。
  * Why 不用出厂 confirm:它确认后只回传命令名、不回传路径(nextCommand() 的限制,T12 已踩过)。
+ * @param {string} path 相对仓库根的路径(列表行给的那条)
  */
-function openDiscardDialog(part, path, cx) {
+export function openDiscardDialog(path) {
   if (checking()) return; // herdr-app check 会真跑渲染链路:不弹层
-  const state = { path, busy: false, error: null, closed: false, handle: cx.focus_handle() };
-  dialogs().open_dialog(() => renderDiscardDialog(part, state), { escape_dismissable: false, backdrop_dismissable: false });
-  state.handle.focus();
+  const target = typeof path === "string" ? path : "";
+  if (target === "") return;
+  openOverlay({
+    mod: "soloport-panels",
+    kind: "dialog",
+    width: DISCARD_DIALOG_WIDTH,
+    height: DISCARD_DIALOG_HEIGHT,
+    // modal:点弹层外面不关(旧载体把 backdrop_dismissable 设成 false 的等价物);Esc 归宿主
+    modal: true,
+    props: { dialog: "discard", path: target }
+  });
 }
 
-/** 丢弃确认:只有点「丢弃」才动手;未确认(取消 / Esc)什么都不做。 */
-function confirmDiscard(part, state, cx) {
-  if (state.busy) return;
-  const cwd = part.root, on = part.on, context = part.context, path = state.path;
-  if (!cwd) return;
-  state.busy = true;
-  state.error = null;
-  cx.notify();
+/**
+ * 丢弃确认:只有点「丢弃」才动手;动作执行前先关本层(任务 owner: null,不随弹层关掉)。
+ * 怎么用:仓库根由 location() 现读(列表里的 path 是相对仓库根的);失败 toast git 原文。
+ * 未确认(取消 / Esc)什么都不做。
+ */
+function confirmDiscard(state, cx) {
+  if (state.closed) return;
+  const path = state.path;
+  state.closed = true;
   cx.spawn(async () => {
+    const { cwd, on } = location();
+    if (!cwd) return; // 面板已不在任何目录:什么都不做(与旧的静默返回一致)
     try {
-      await discardFile(cwd, path, on);
+      const root = await repoRoot(cwd, on);
+      if (!root) return;
+      await discardFile(root, path, on);
     } catch (error) {
-      state.error = errorText(error);
-      state.busy = false;
-      cx.notify();
-      return;
+      notify({ title: "丢弃失败", body: errorText(error), level: "error" });
     }
-    if (part.current(context)) part.forceRefresh = true;
-    closeSelf(state);
   }, { owner: null });
+  closeLayer(state);
 }
 
-/** 丢弃弹层内容:标题 + 路径 + 错误行 + 取消/丢弃;状态全在 state 上。 */
-function renderDiscardDialog(part, state) {
+/**
+ * 用途:渲染丢弃弹层(由 main.js 的 render 按 props.dialog === "discard" 分派)。
+ * 怎么用:内容函数每次重绘重跑,状态全在 state 上。
+ * @param {any} state createDiscardDialog 建的状态
+ */
+export function renderDiscardDialog(state) {
   const t = palette();
   return v_flex().id("panels-changes-discard-dialog")
     .track_focus(state.handle)
-    .on_key_down((event, cx) => {
-      if (event.key !== "escape" || state.busy) return;
-      closeSelf(state);
-      cx.stop_propagation();
-    })
     .w_full().min_h(0).p(18)
     .bg(t.popover).text_color(t.foreground)
     .child(h_flex().items_center()
@@ -149,11 +163,28 @@ function renderDiscardDialog(part, state) {
       .child(div().text_size(11).text_color(t.dim).child("Esc")))
     .child(div().pt(14).pb(6).text_size(11.5).text_color(t.dim).child("未提交的改动会消失,丢弃后无法恢复。"))
     .child(div().pb(4).text_size(12).text_color(t.foreground).child(state.path))
-    .when(state.error !== null, (el) => el.child(div().pt(8).text_size(11.5).text_color(t.blocked).child(String(state.error))))
     .child(h_flex().pt(16).gap(8).justify_end()
-      .child(dialogButton("panels-changes-discard-cancel", "取消", false, state.busy, t, () => closeSelf(state)))
-      .child(dialogButton("panels-changes-discard-ok", state.busy ? "丢弃中…" : "丢弃", true, state.busy, t,
-        (ecx) => confirmDiscard(part, state, ecx))));
+      .child(dialogButton("panels-changes-discard-cancel", "取消", false, state.closed, t, () => closeSelf(state)))
+      .child(dialogButton("panels-changes-discard-ok", "丢弃", true, state.closed, t,
+        (ecx) => confirmDiscard(state, ecx))));
+}
+
+/**
+ * 用途:为一层丢弃确认弹层建状态(由 main.js 的 init 按 props.dialog === "discard" 调用)。
+ * 怎么用:路径从宿主注入的 props 取;焦点句柄在这里建并聚焦。
+ * @param {any} p 宿主给的 props(dialog/path/overlay)
+ * @param {import("gpui-kit").AsyncContext} cx init 给的 AsyncContext
+ */
+export function createDiscardDialog(p, cx) {
+  const state = {
+    path: p && typeof p.path === "string" ? p.path : "",
+    overlay: p && typeof p.overlay === "string" ? p.overlay : "",
+    closed: false,
+    handle: null
+  };
+  state.handle = cx.focus_handle();
+  state.handle.focus();
+  return state;
 }
 
 /** Changes 部件(main.js 按 props().part === "changes" 实例化)。 */
@@ -177,7 +208,7 @@ export default class ChangesPart {
     this.loading = false;      // 一次刷新进行中
     this.error = null;         // git 失败原文(底部一行)
     this.hovered = null;       // 悬停出操作按钮的文件
-    this.forceRefresh = false; // 弹层动作要求下一次定时器强制刷新(弹层不持有本部件的 cx)
+    this.forceRefresh = false; // 刷新请求落在一次扫描进行中时的补扫标记(下一次定时器再来一次)
     this.windowActive = windowInfo()?.active !== false;
     this.input = InputState.new({ placeholder: "提交信息" });
     this.input.on("change", (_event, icx) => {
@@ -514,7 +545,7 @@ export default class ChangesPart {
         .child(actionButton(`panels-change-stage-${file.path}`, file.staged ? "取消暂存" : "暂存", t,
           (cx) => (file.staged ? this.unstage(file.path, cx) : this.stage(file.path, cx))))
         .when(!file.fresh, (row) => row.child(actionButton(`panels-change-discard-${file.path}`, "丢弃", t,
-          (cx) => openDiscardDialog(this, file.path, cx)))));
+          () => openDiscardDialog(file.path)))));
   }
 
   /** 工具条:列表态是标题 + 计数 + 分支栏,drill-down 态是 `←` + 文件名 + 视图入口。 */
@@ -538,8 +569,8 @@ export default class ChangesPart {
         .child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
       .child(div().flex_1().min_w(0))
       .when(!drilled, (el) => el
-        .child(renderBranchBar(t, this.branch, (cx) => openBranchPopup(this, cx)))
-        .child(toolButton("panels-changes-new-branch", "新建分支", t, (cx) => openCreateBranchDialog(this, cx))))
+        .child(renderBranchBar(t, this.branch, () => { if (this.root) openBranchDialog(this.branch); }))
+        .child(toolButton("panels-changes-new-branch", "新建分支", t, () => { if (this.root) openNewBranchDialog(); })))
       .when(this.view === "diff", (el) => el
         .child(toolButton("panels-changes-view-file", "查看文件", t, (cx) => this.showContent(cx))))
       .when(drilled, (el) => el
