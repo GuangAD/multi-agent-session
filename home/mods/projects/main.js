@@ -19,6 +19,7 @@ import { staleSessionIds } from "./rows.js";
 import { renderTree } from "./tree.js";
 import { backfillExternal, takeBackfillJobs } from "./backfill.js";
 import { startCommandLoop } from "./confirm-dialogs.js";
+import { openAgentMenu } from "./new-session.js";
 import {
   COMMAND_RETRIES,
   EXIT_GRACE_MS,
@@ -29,6 +30,20 @@ import {
   matchProject,
   sessionLiveHolds
 } from "./observer.js";
+
+/** T17 controller 写出的新建会话信号键;这里只读,靠 at 变化去重。 */
+const NEW_SESSION_KEY = "projects.newSession";
+
+/** shared 值守卫:形状必须是 { projectId: 非空字符串, at: 有限数字 }。 */
+function validNewSessionSignal(value) {
+  const signal = value && typeof value === "object" && !Array.isArray(value)
+    ? /** @type {any} */ (value)
+    : null;
+  if (signal === null) return null;
+  if (typeof signal.projectId !== "string" || signal.projectId === "") return null;
+  if (typeof signal.at !== "number" || !Number.isFinite(signal.at)) return null;
+  return signal;
+}
 
 /** 采样签名:逐 tab 拼字段,用于「连续两次采样一致才提交」的比较。 */
 function sampleKey(sample) {
@@ -95,12 +110,15 @@ export default class ProjectsSidebar extends View {
     this.reportSeen = new Map();  // 「状态未上报」首见时刻表(行 id → epoch ms),render 随泵刷新
     this.failRounds = 0;
     this.busy = false;
+    // 启动时把已有信号的 at 记下:shared 是持久化的,旧信号不该在新进程里弹一次菜单。
+    this.newSessionAt = validNewSessionSignal(shared(NEW_SESSION_KEY))?.at ?? null;
     if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
     cx.timer.every(SAMPLE_MS, (cx) => this.pump(cx));
     startCommandLoop(cx); // T12:confirm 回调的命令循环(命令只送到 shown 副本,即本视图)
   }
 
   async pump(cx) {
+    this.consumeNewSession(cx);
     if (this.busy) return;
     this.busy = true;
     try {
@@ -370,6 +388,20 @@ export default class ProjectsSidebar extends View {
     }
   }
 
+  /** T17:收到新的 projects.newSession 信号才弹一次 T10 菜单;同一个 at 不重复弹。 */
+  consumeNewSession(cx) {
+    const signal = validNewSessionSignal(shared(NEW_SESSION_KEY));
+    if (signal === null || signal.at === this.newSessionAt) return;
+    this.newSessionAt = signal.at;
+    const hit = this.projects.find((project) => project && project.id === signal.projectId);
+    const path = hit && typeof hit.path === "string" ? hit.path : "";
+    try {
+      openAgentMenu({ projectId: signal.projectId, path }, cx);
+    } catch (error) {
+      console.log(`projects: 新建会话信号打开菜单失败:${String(error)}`);
+    }
+  }
+
   render(cx) {
     const t = theme();
     // rail 判定(契约执行纪律 2):每次 render 重读 layout() 找 sidebar 的 size.px,不缓存;取不到按非 rail
@@ -382,12 +414,6 @@ export default class ProjectsSidebar extends View {
       staleIds,
       hover: this.hover
     };
-    // projects.newSession(T17 controller 写):本任务只读接住(形状守卫,不炸);
-    // 菜单与打开行为归 T10/T17,这里不做动作。
-    const incoming = shared("projects.newSession");
-    const newSessionRequest =
-      incoming && typeof incoming === "object" && !Array.isArray(incoming) ? incoming : null;
-    void newSessionRequest; // T10 在此基础上弹出该项目的新建会话菜单
     const root = v_flex().size_full().min_h(0);
     if (this.error) {
       // T8 交付的错误/降级提示(中文);降级只读用 blocked 色提醒,其余 dim
