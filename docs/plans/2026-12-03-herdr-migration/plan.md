@@ -461,8 +461,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. PowerShell 单引号串只有 ASCII `'`(U+0027) 是定界符;弯引号 `‘’‚‛` 是普通字符,双写会凭空多一个字符改写通知内容
     2. 系统通知成功与否靠 `exec` 退出码(0=成功),但 AUMID/专注助手可能抑制真实显示——退出码 0 不等于用户一定看见,实机要确认
     3. 窗口内 toast 与系统通知互斥是「转交成功即关覆盖层」;首版系统通知不接点击回调,只有窗口内 toast 能执行 action
-- T19 主题与随包 home 配置 | 完成 | commit 待回填
-  - 实现者:subagent(worker, 会话模型)| 上下文 37% → 待读
+- T19 主题与随包 home 配置 | 完成 | commit 3823900d
+  - 实现者:subagent(worker, 会话模型)| 上下文 37% → 48%(任务后读数)
   - 测试层:模块内单测 **5/5 绿**(契约 3 条 + 修复守卫 2 条,`cli/src/home-config/validate.test.ts`)| 模块间集成 无 | E2E 无 | 人工 1 项待实机(T20/T22 看外观)
   - 证据:`corepack pnpm -C cli test validate` 5 passed;`pnpm -C cli build` exit 0;`node cli/dist/main.js settings validate-home --dir home` → `{"ok":true,...}` exit 0;`pnpm typecheck` exit 0;根 `pnpm test` **420/420**(本次沙箱未复现 3 条 ConPTY 失败)
   - 基线:232ff5a5
