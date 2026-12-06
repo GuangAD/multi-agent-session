@@ -153,9 +153,9 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 3 条 / 模块间集成 0 条 / E2E 0 条 / 人工 1 项
       挡谁:T20
 
-- [ ] **T20 产品布局**
+- [x] **T20 产品布局**
       事项:I3
-      交付:`layouts/soloport.json` 从 0.1.20 `main.json` 派生,七个 mod 全部接上,被依赖的 id 一个不少;布局加载不报错。
+      交付:`layouts/soloport.json` 从 0.1.20 `main.json` 派生,七个 mod 全部接上(另加出厂 `sheet-tabs` 的去按钮副本 `soloport-tabs`),被依赖的 id 一个不少;布局加载不报错。
       主测层:人工测试
       测试层:模块内单测 1 条 / 模块间集成 0 条 / E2E 0 条 / 人工 1 项
       挡谁:T21
@@ -369,6 +369,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
 - 暂停点 | 2026-12-06 首次暂停(完成 T19),T1~T19 全部完成,下一步 T20(产品布局):`home/layouts/soloport.json` 从 0.1.20 `main.json` 派生,七个 mod 全接上;开工前记得:①**T20 必须处理 herdr 内置 mod 引用**(tabs/pane 等不在 home/mods 下),否则 `validateHome` 的 `validateLayoutMods` 会转红;②T20 给 `soloport-chrome` 块补 `window_drag:true`(T17 seam);③mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);④`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除);⑤**实现者/评审模型统一 workbuddy/deepseek-v4.1-flash(用户 2026-12-06 指令);⑥弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它
 - 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费;T16:rail 形态没有设置入口(空态与标题行各有一处)、`DEFAULT_THEME` 兜底会把 `github-dark` 卡画成已选中、5 色横条第 3/5 格同色(accent 即 ansi4,契约所定)、两控件并发写的回包可能闪一次旧值、自绘控件无 a11y 语义、`cli.js` 双副本有漂移风险;T17:T20 要给 `soloport-chrome` 块补 `window_drag:true`、Ctrl+N 消费走 1s 采样泵有延迟、`soloport.selectedProject` 只在添加/聚焦时写(点选既有项目行不更新)、macOS 系统三灯不走 T17 关闭确认(目标平台 Windows);T18:macOS AppleScript 正文换行未处理、系统通知退出码 0 不等于真的显示(AUMID/专注助手)
+- 挂起清单补记(T20) | `soloport-tabs/main.js` 的 `// Why` 有一行悬在 selection 同步块上方(应挪到 `compact` 处)、`validate.ts` 的 `validateLayoutMods` docstring 未提固定值判据;`preview` 仍指 `mods/sheet-tabs/preview.svg`(分发包若无该目录则布局选择器缺缩略图,不影响加载);`SHIPPED_MODS` 与 0.1.20 绑定且 `existsSync` 把同名空目录也算存在;`props.bare` 去掉后是否「框套框」、克隆引用的出厂 svg 与根 `toast` 能否运行时生效、`herdr-app check` 盖不住的视觉项,全部留 T22 冒烟
 - T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
@@ -474,3 +475,20 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. herdr 的默认主题是它自己的 `DEFAULT_DARK=graphite`;要用随包 `github-dark` 必须在 settings.json 显式写 `theme`(裸字符串走 `ThemeChoice::One`),否则卡片高亮与实际显示会不一致
     2. `validateHome` 只读、不抛、所有问题进 `errors`(带 file/field),失败命令走 `STORE_IO` + exit 1;布局校验用 `visited` 做环防护(数组与对象都登记)
     3. 随包主题 JSON 必须纯净(不能带注释键),来源写 README;`${HC}` 由 T21 分发脚本替换成真实 hc.exe 路径
+- T20 产品布局 | 完成 | commit 待回填(下一条 docs 提交)
+  - 实现者:subagent(worker, 会话模型)| 上下文 12% → 21%(任务后读数);修复轮 1 另起一个新上下文 implementer(会话不可 resume)
+  - 测试层:模块内单测 9/9 绿(`cli/src/home-config/validate.test.ts`:T19 既有 5 条 + 本契约 1 条 + 守卫 4 条)| 模块间集成 无(T21/T22 承接)| E2E 无 | 人工 1 项待实机(切 soloport 布局,留 T22 冒烟)
+  - 证据:`corepack pnpm -C cli test validate` 9 passed;`corepack pnpm -C cli test` 101 passed;`corepack pnpm -C cli build` exit 0;`node cli/dist/main.js settings validate-home --dir home` → `{"ok":true}` exit 0;`herdr-app check home/mods/soloport-tabs` exit 0 零告警(再生的 `gpui-kit.d.ts` 已删);`corepack pnpm typecheck` exit 0;根 `corepack pnpm test` 420 passed;`corepack pnpm lint` 仍是既有基线红(全仓 21347 problems,新 mod 与既有 `home/mods/*.js` 同属出厂风格告警类,非本任务引入)
+  - 基线:2e74d4b2
+  - 评审:reviewer(独立)——规格符合 ✅ / 代码质量需修复 / Critical 0 / Important 1 / Minor 5。Important:克隆删了窗口按钮却漏收只服务它的 `lightsPadding`,侧栏隐藏时 tab 行空出 76px 左内距、`compact` 阈值偏 76px → 修复轮 1 删掉 `lightsPadding`/`w`/`window` 导入并把 `compact`/`left` 收敛回出厂等价式;同时收掉两条 Minor(根 `toast` 由「有字符串才校验」改成固定值 `soloport-toast` 且缺失即报错、测试夹具补 `panel-body` stack 层)。复审(新上下文,轮次 1/2)判三条 ADDRESSED、无新增 Critical/Important、可提交
+  - 反向验证:白名单失效 → 3 条守卫红;toast 判据短路 → 2 条红;删 `validateLayoutIds` 调用 → 1 条红;三次还原后均 9 passed
+  - 裁决:
+    1. 用户 2026-12-06 裁决:出厂 `sheet-tabs` 在 `window().buttons` 为真时自画三个窗口按钮(与 `soloport-chrome` 重复,且关闭直接 `run("window.close")` 绕过 brief 第 74 条)→ 克隆为 `home/mods/soloport-tabs/` 删掉按钮,`tabs` 块 id 保持、`content.mod` 指向副本。不选「留双排按钮」与「放弃自绘标题栏」:前者把可绕过的关闭入口带进发行版,后者推翻 brief 第 74/75 条
+    2. 契约「加 `validateLayoutMods` + Expected `4 passed`」已过期(T19 提前落地,当前 5 条绿)→ 改为「补出厂白名单 + 必需 id + 根 toast 固定值」,Expected 记 `9 passed`
+    3. `soloport-chrome` 放 `work` 列最上(开发步骤 3 更具体;按「`work` 上方」字面读会插成 root 的第三列);`soloport-controller` 置根节点最后一个子节点
+    4. 出厂 mod 资产不拷:克隆继续引用 `mods/{sheet-tabs,workspace-chrome,pane,files,changes}` 下的 svg(与 T9 折叠箭头同一做法),运行期由 herdr-app 自己解包到 `home/mods/`
+  - 变更登记:改过 `spec.md`(模块清单 +tab 行一行、模块边界 +出厂 mod 副本一段、人工测试表 +布局装配一行)、`tasks/T20.md`(完成标准 1 补 tabs 块、涉及文件加 `soloport-tabs` 与 jsconfig、处理策略与开发步骤 3~4 重写、函数节 +`validateLayoutIds`/三个常量、测试规格 +4 条守卫说明);`brief.md` 未改(裁决落在已批准的第 74/75 条内)
+  - 结论:
+    1. 布局里的出厂 mod 引用只剩 `sheet-side`(sidebar-top/footer)与 `sheet-pane`(pane header);`SHIPPED_MODS` 与 herdr-app 0.1.20 安装包逐项绑定,升版本要重抄该表并复跑 `settings validate-home`
+    2. 分发时 home 必须同时有随包七个 mod + T20 新增的 `soloport-tabs`;窗口控件今后只放 `soloport-chrome`,tab 行不再画(新增 tab 行代码时别把按钮加回去)
+    3. `validate-home` 现覆盖四类布局缺陷(mod 引用含根 `toast`、必需 id、必需主题、settings/shared/keys/programs 字段),T21 拷完 home 可直接拿它当门

@@ -68,6 +68,8 @@ flowchart LR
 
 **为什么这样切**:三个进程边界是硬事实(app 是 Rust、mod 是 QuickJS、数据要能被单测),不是设计偏好。边界内部再按「会一起改的东西」合:CLI 里 store 与记录操作同属一份文件格式,合并;mod 里观测器与项目树共读同一份活终端表,合并;面板的 Files 与 Changes 共用一个 mod(出厂 `sheet-side` 同款 `props.part` 分发),因为二者共享目录判定与目录监听。
 
+**唯一一处出厂 mod 副本**:标签行不沿用出厂 `sheet-tabs`——它在 `titlebar: "none"` 时会自画窗口按钮,既与 `soloport-chrome` 重复,关闭按钮又直接 `run("window.close")`,绕过 brief 第 5 节第 74 条的关闭确认。副本放在 `home/mods/soloport-tabs/`,文件头标 Ported 来源与 0.1.20 版本锁;除窗口按钮与只服务它的宽度计算外与出厂逐字一致,资产继续指向出厂 mods 目录。
+
 **依赖方向**:
 
 - `mods → CLI`:单向。mod 不读 agent 存储、不写记录文件(spec 与 brief 第 5 节第 68 条双重要求)。
@@ -90,6 +92,7 @@ flowchart LR
 | 项目-会话侧栏 | `home/mods/projects/` | 项目树、会话行、观测器、续接、新建菜单、右键菜单 |
 | Agents 区 | `home/mods/soloport-agents/` | 程序图标 + 状态点 + 分组 + 折叠 |
 | 面板 | `home/mods/soloport-panels/` | `part=files` 与 `part=changes` 两个部件 |
+| tab 行 | `home/mods/soloport-tabs/` | 出厂 `sheet-tabs` 的副本(已删窗口按钮):标签行、新建、Files/Changes 面板入口与 `panel` 联动 |
 | 设置弹窗 | `home/mods/soloport-settings/` | 9 套主题卡 + 产品设置 |
 | 命令接收器 | `home/mods/soloport-controller/` | 始终可见,转发 `Ctrl+N` |
 | 标题栏 | `home/mods/soloport-chrome/` | 自绘窗口按钮 + 关闭提示 |
@@ -410,6 +413,7 @@ interface AgentRowView {
 | 项目树视觉 | D4 的行高/头像/强调条/状态点 | 视觉与像素 | T9 |
 | 观测器实机 | 手起 agent 被收养、cd 改归属、park 不误判 | 需要真实 agent 与 core | T8 |
 | 新建与续接 | 菜单开终端、点已退出会话续接复用记录 | 需要真实终端 | T10、T11 |
+| 布局装配 | 切到 soloport 布局:无 mod 报错、侧栏是项目区、Files/Changes 按钮在、窗口按钮只有一组(自绘) | 需要真 herdr 加载布局 | T20 |
 | 面板 | markdown/图片预览、drill-down diff、暂存、分支切换 | gpui 渲染 | T13、T14 |
 | 设置与通知 | 主题即时生效、系统通知到达 | 桌面环境 | T16、T18 |
 | 关闭与共存 | 关闭提示、后台保活、两实例隔离 | 需要安装包与窗口 | T22 |

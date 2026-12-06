@@ -1,5 +1,5 @@
 // 随包 home 的只读校验:逐文件解析 + 字段表检查,所有问题汇总进 errors,不抛。
-// 契约:T19「数据结构 / 函数 / 方法」+ T20 的 validateLayoutMods 落点;消费方是 settings validate-home。
+// 契约:T19「数据结构 / 函数 / 方法」+ T20 的布局校验(引用、出厂 mod、必需 id);消费方是 settings validate-home。
 // 布局校验只在 layouts/ 存在时做(T19 阶段还没有 layouts,T20 才写)。
 
 import { existsSync } from 'node:fs'
@@ -31,6 +31,50 @@ export const REQUIRED_THEMES = [
 
 export const THEME_FIELDS = ['background', 'foreground', 'selection', 'cursor'] as const
 
+// 出厂 mod 白名单:herdr-app 0.1.20 安装包自带的 mods/,清单来源 `ls ~/.config/herdr-app/mods/`。
+// 这些目录随 herdr-app 安装包存在,不在随包 home/mods/ 下,布局引用它们不算缺 mod。
+// 升级 herdr-app 时按新版本的出厂 mods 目录重抄本表。
+export const SHIPPED_MODS = [
+  'agents',
+  'changes',
+  'confirm',
+  'files',
+  'help',
+  'machine-add',
+  'menu',
+  'new-menu',
+  'pane',
+  'peek',
+  'picker',
+  'prompt',
+  'sheet-pane',
+  'sheet-side',
+  'sheet-tabs',
+  'spaces',
+  'tabs',
+  'terminals-bar',
+  'terminals-pane',
+  'toast',
+  'win98',
+  'workspace-chrome',
+  'workspace-status',
+  'worktree'
+] as const
+
+// brief 第 4 节第 8 条:出厂 mod 按 id 在这些节点上挂载/查找,布局里一个都不能少。
+export const REQUIRED_LAYOUT_IDS = [
+  'sidebar',
+  'sheet-left-margin',
+  'sheet',
+  'tabs',
+  'panel',
+  'files',
+  'changes'
+] as const
+
+// T20 完成标准 1:根节点 toast 必须指向随包的 soloport-toast,缺键或指错都要拦住。
+export const REQUIRED_LAYOUT_TOAST = 'soloport-toast'
+
 // T21 分发脚本替换这个占位串;仓库自测时它不是磁盘路径,T20 前也没有 layouts/。
 export const HC_PLACEHOLDER = '${HC}'
 
@@ -44,6 +88,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isHex(value: unknown): value is string {
   return typeof value === 'string' && HEX.test(value)
+}
+
+function isShippedMod(name: string): boolean {
+  return (SHIPPED_MODS as readonly string[]).includes(name)
+}
+
+function modAvailable(name: string, modsDir: string): boolean {
+  return existsSync(join(modsDir, name)) || isShippedMod(name)
 }
 
 function addError(errors: HomeError[], file: string, field: string, message: string): void {
@@ -179,8 +231,8 @@ function checkTheme(name: string, theme: unknown, errors: HomeError[]): void {
 }
 
 /**
- * 用途:校验布局里引用的 mod 是否都随包存在(herdr 加载不到的 mod 会让窗口空白)。
- * 怎么用:T20 写出 layouts/soloport.json 后由 validateHome 调用;递归遍历所有 mod 引用。
+ * 用途:校验布局里引用的 mod 是否都存在(herdr 加载不到的 mod 会让窗口空白)。
+ * 怎么用:T20 写出 layouts/soloport.json 后由 validateHome 调用;递归遍历所有 mod 引用,根节点 `toast` 也算一处。
  * 出错时:不抛;每个缺失的 mod 一条错误,file 固定为 layouts/soloport.json。
  */
 export function validateLayoutMods(layout: unknown, modsDir: string): HomeError[] {
@@ -198,7 +250,7 @@ export function validateLayoutMods(layout: unknown, modsDir: string): HomeError[
     visited.add(node)
     for (const [key, value] of Object.entries(node)) {
       if (key === 'mod' && typeof value === 'string') {
-        if (!existsSync(join(modsDir, value))) {
+        if (!modAvailable(value, modsDir)) {
           addError(errors, LAYOUT_FILE, 'content.mod', `布局引用了不存在的 mod:${value}`)
         }
       } else {
@@ -208,6 +260,41 @@ export function validateLayoutMods(layout: unknown, modsDir: string): HomeError[
   }
 
   walk(layout)
+  // 根节点 `toast` 是布局里唯一的裸 mod 名(不挂在 content 下):先卡固定值,再按引用校验。
+  const toast = isRecord(layout) ? layout['toast'] : undefined
+  if (toast !== REQUIRED_LAYOUT_TOAST) {
+    const actual = toast === undefined ? '(缺失)' : String(toast)
+    addError(errors, LAYOUT_FILE, 'toast', `根节点 toast 必须指向 ${REQUIRED_LAYOUT_TOAST},实际:${actual}`)
+  } else if (!modAvailable(toast, modsDir)) {
+    addError(errors, LAYOUT_FILE, 'toast', `布局引用了不存在的 mod:${toast}`)
+  }
+  return errors
+}
+
+/**
+ * 用途:校验布局是否保留了出厂 mod 按 id 查找的节点。
+ * 怎么用:由 validateHome 在布局解析成功后调用;递归收集全部节点 id。
+ * 出错时:不抛;每个缺失的 id 一条错误,file 固定为 layouts/soloport.json。
+ */
+export function validateLayoutIds(layout: unknown): HomeError[] {
+  const errors: HomeError[] = []
+  const seen = new Set<string>()
+
+  function collect(node: unknown): void {
+    if (Array.isArray(node)) {
+      for (const item of node) collect(item)
+      return
+    }
+    if (!isRecord(node)) return
+    const id = node['id']
+    if (typeof id === 'string') seen.add(id)
+    collect(node['children'])
+  }
+
+  collect(layout)
+  for (const id of REQUIRED_LAYOUT_IDS) {
+    if (!seen.has(id)) addError(errors, LAYOUT_FILE, 'id', `布局缺少必需的 id:${id}`)
+  }
   return errors
 }
 
@@ -240,6 +327,7 @@ export async function validateHome(dir: string): Promise<HomeReport> {
     const layout = await readJson(dir, LAYOUT_FILE, errors)
     if (layout !== undefined) {
       errors.push(...validateLayoutMods(layout, join(dir, 'mods')))
+      errors.push(...validateLayoutIds(layout))
     }
   }
 
