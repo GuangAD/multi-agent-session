@@ -517,7 +517,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. 本机 `%LOCALAPPDATA%\Programs\Soloport` 已装着旧 Electron 版,而新安装器装到同一路径、写同一 HKCU 卸载键 → T22 装之前必须先决定「先卸旧版」还是「改安装目录」,否则两个产品互相覆盖
     3. `make-installer` 在干净环境需要 NSIS 3.x(`winget install NSIS.NSIS`,或 `MAKENSIS_PATH`);要「一条命令出包」得另开任务加下载步骤
 - 环境操作 | 2026-12-06 卸载旧 Electron 版 Soloport(用户裁决「先卸旧版」):安装目录、桌面与开始菜单快捷方式、HKCU 卸载项 `{08304069-…}` 全部清空;`%APPDATA%\soloport` 原样保留,`store.json` 与其 `.bak` 另备份到 `.tmp/t22-backup/`(19:58)
-- T23 记录目录与旧版隔离 | 完成 | commit 待回填(下一条 docs 提交)
+- T23 记录目录与旧版隔离 | 完成 | commit c82d5bfb
   - 实现者:controller 自己写(微改动:一个路径常量 + 既有用例改期望 + 安装器文案 + 四层文档同步;先红后绿)
   - 测试层:模块内单测 6/6 绿(`corepack pnpm -C cli test load`:改期望后 1 failed → 改 `PRODUCT_DIR` → 6 passed)| 模块间集成 无 | E2E 无 | 人工 0
   - 证据:`corepack pnpm -C cli test` 101 passed;根 `corepack pnpm test` 420 passed;`corepack pnpm typecheck` exit 0;`corepack pnpm -C cli build` exit 0;`corepack pnpm dist` exit 0(127 文件);`MAKENSIS_PATH=<electron-builder 缓存 nsis-3.0.4.1> corepack pnpm make-installer` exit 0(Setup.exe 重建)
