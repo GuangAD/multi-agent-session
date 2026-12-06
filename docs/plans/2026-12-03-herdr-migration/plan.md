@@ -475,7 +475,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. herdr 的默认主题是它自己的 `DEFAULT_DARK=graphite`;要用随包 `github-dark` 必须在 settings.json 显式写 `theme`(裸字符串走 `ThemeChoice::One`),否则卡片高亮与实际显示会不一致
     2. `validateHome` 只读、不抛、所有问题进 `errors`(带 file/field),失败命令走 `STORE_IO` + exit 1;布局校验用 `visited` 做环防护(数组与对象都登记)
     3. 随包主题 JSON 必须纯净(不能带注释键),来源写 README;`${HC}` 由 T21 分发脚本替换成真实 hc.exe 路径
-- T20 产品布局 | 完成 | commit 待回填(下一条 docs 提交)
+- T20 产品布局 | 完成 | commit cc349cb8
   - 实现者:subagent(worker, 会话模型)| 上下文 12% → 21%(任务后读数);修复轮 1 另起一个新上下文 implementer(会话不可 resume)
   - 测试层:模块内单测 9/9 绿(`cli/src/home-config/validate.test.ts`:T19 既有 5 条 + 本契约 1 条 + 守卫 4 条)| 模块间集成 无(T21/T22 承接)| E2E 无 | 人工 1 项待实机(切 soloport 布局,留 T22 冒烟)
   - 证据:`corepack pnpm -C cli test validate` 9 passed;`corepack pnpm -C cli test` 101 passed;`corepack pnpm -C cli build` exit 0;`node cli/dist/main.js settings validate-home --dir home` → `{"ok":true}` exit 0;`herdr-app check home/mods/soloport-tabs` exit 0 零告警(再生的 `gpui-kit.d.ts` 已删);`corepack pnpm typecheck` exit 0;根 `corepack pnpm test` 420 passed;`corepack pnpm lint` 仍是既有基线红(全仓 21347 problems,新 mod 与既有 `home/mods/*.js` 同属出厂风格告警类,非本任务引入)
