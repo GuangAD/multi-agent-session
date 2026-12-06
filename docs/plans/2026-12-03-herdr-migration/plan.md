@@ -537,7 +537,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
   - 结论:
     1. 旧版数据与 Electron 缓存原样留在 `%APPDATA%\soloport`(另有 `.tmp/t22-backup/` 备份);新 CLI 与安装器一切路径以 `%APPDATA%\soloport-cli` 为准
     2. 将来若要「迁移旧数据」必须单开任务做显式转换:两边共用同一个 `store.json` 会互相覆盖字段(旧版有 `externalFilePath` 与整组 Electron 设置,新 CLI 写回时会丢掉)
-- T24 首启布局与安装期 settings 转义修复 | 完成 | commit 待回填(下一条 docs 提交)
+- T24 首启布局与安装期 settings 转义修复 | 完成 | commit 28b8617f
   - 实现者:controller 自己写(缺陷修复:两处根因 + 一条守卫用例,先红后绿)
   - 症状(用户 2026-12-06 实测):装完启动显示 herdr 出厂界面与出厂布局,窗口标题仍是 herdr
   - 根因 1:安装器改写 `home/settings.json` 的 `core` 时把 `$INSTDIR` 的**单反斜杠**原样写进 JSON(字面 `\\bin\\` 仍是双反斜杠),文件因此含非法转义 `\U`;herdr 整份拒收并写下 `home/settings.error`:`settings.json was not applied: invalid escape at line 20 column 15` → `core`/`theme`/`zoom` 全部未生效
