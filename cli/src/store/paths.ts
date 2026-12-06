@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path'
 
 export const STORE_ENV = 'SOLOPORT_STORE'
 
-const PRODUCT_DIR = 'soloport'
+// J-017:与旧 Electron 版的 %APPDATA%/soloport 隔离,products 记录从空开始(非目标第 2 条)
+const PRODUCT_DIR = 'soloport-cli'
 const STORE_FILE = 'store.json'
 
 export interface StorePaths {

@@ -139,13 +139,13 @@ SectionEnd
 Section "Uninstall"
   SetShellVarContext current
 
-  ; 先问数据,再删程序:默认「否」只删安装目录,保留 %APPDATA%\soloport(brief 第 5 节第 87 条)。
+  ; 先问数据,再删程序:默认「否」只删安装目录,保留 %APPDATA%\soloport-cli(brief 第 5 节第 87 条;J-017:与旧 Electron 版目录隔离)。
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-    "是否同时删除项目与会话记录($APPDATA\soloport)?$\r$\n$\r$\n选「否」将保留记录,下次安装还能看到原有项目。agent 对话与磁盘文件不受影响。" \
+    "是否同时删除项目与会话记录($APPDATA\soloport-cli)?$\r$\n$\r$\n选「否」将保留记录,下次安装还能看到原有项目。agent 对话与磁盘文件不受影响。" \
     /SD IDNO IDYES SoloportRemoveData IDNO SoloportKeepData
 
   SoloportRemoveData:
-    RMDir /r "$APPDATA\soloport"
+    RMDir /r "$APPDATA\soloport-cli"
     Goto SoloportRemoveFiles
 
   SoloportKeepData:

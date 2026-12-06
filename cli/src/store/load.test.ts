@@ -56,10 +56,10 @@ describe('storePaths', () => {
     process.env.SOLOPORT_STORE = ''
     process.env.APPDATA = join(tempDir, 'appdata')
 
-    // 期望值来源:契约「环境变量为空时回退到系统用户数据目录」(%APPDATA%/soloport/store.json)
+    // 期望值来源:契约「环境变量为空时回退到系统用户数据目录」(%APPDATA%/soloport-cli/store.json,J-017:与旧 Electron 版目录隔离)
     expect(storePaths()).toEqual({
-      store: join(tempDir, 'appdata', 'soloport', 'store.json'),
-      lock: join(tempDir, 'appdata', 'soloport', 'store.json.lock')
+      store: join(tempDir, 'appdata', 'soloport-cli', 'store.json'),
+      lock: join(tempDir, 'appdata', 'soloport-cli', 'store.json.lock')
     })
 
     process.env.SOLOPORT_STORE = storePath

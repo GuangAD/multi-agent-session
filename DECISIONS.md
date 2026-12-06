@@ -98,3 +98,9 @@
 - 状态:有效 · 2026-12-06 · 来源:用户裁决(T21 修复轮 1 评审发现 `Soloport.cmd` 的 `set HERDR_RELEASES_URL=` 在 cmd 里是删除变量而不是设空值)
 - 判断:启动器给的 `HERDR_RELEASES_URL` 必须是**已定义的无主机 URL `/`**,不能依赖「空值」。cmd 的 `set VAR=` 会删除变量,herdr-app 读不到会回落它编译期内置的发布地址,自更新随之复活;`/` 是合法赋值,更新检查以 `URL rejected: No host part in the URL` 失败,与调研 §2.8 实测的空值形态一致。本条取代 brief 第 5 节第 76 条「`HERDR_RELEASES_URL=` 空值」的措辞与 ADR-0011 第 2 条同一处的解释;brief 本轮冻结不改,门 3 收尾时统一修订。
 - 波及:`Soloport.cmd`、T21/T22 的版本锁定验收(I3 第 3 条)、任何将来改启动器的场合;要真正的空环境变量只能换 PowerShell 一类能表达空的启动层。
+
+## J-017 新 CLI 的记录目录与旧 Electron 版隔离
+
+- 状态:有效 · 2026-12-06 · 来源:用户裁决(装新版前发现 `%APPDATA%\soloport` 同时是旧 Electron 版的 userData,里面就有同名的 `store.json`)
+- 判断:新 CLI 的记录目录用 `%APPDATA%\soloport-cli\`,不用 `%APPDATA%\soloport\`。旧目录原样留给旧版数据与 Electron 缓存,不读、不写、不迁移(brief 非目标第 2 条「不迁移旧 Soloport 数据,从空开始」)。安装器卸载提问的路径随之改为 `%APPDATA%\soloport-cli`。brief 第 5 节第 87 条里写死的 `%APPDATA%\soloport` 与本条冲突,本轮 brief 冻结不改,门 3 收尾统一修订。
+- 波及:CLI 的 `storePaths` 默认路径、spec 的记录文件与安装器两段、安装器卸载文案、T21/T22 的卸载验收;将来若要与旧版合并数据,必须单开任务做显式迁移,不能靠共用文件。

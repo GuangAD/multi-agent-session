@@ -174,6 +174,13 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 4 项
       挡谁:无
 
+- [x] **T23 记录目录与旧版隔离**
+      事项:I3
+      交付:新 CLI 默认记录目录改为 `%APPDATA%\soloport-cli\`,旧 `%APPDATA%\soloport\` 不读不写;安装器卸载提问同路径。
+      主测层:模块内单测
+      测试层:模块内单测 1 条(既有用例改期望)/ 模块间集成 0 条 / E2E 0 条 / 人工 0 项
+      挡谁:T22(必须在发行冒烟前落地)
+
 ## 依赖
 
 事项内:`T1 → T2 → T3 → T4 → T5 → T6 → T7` 串行;`T8 → T9 → T10 → T11 → T12`,T13~T18 只依赖 T12 的菜单样式惯例,按串行纪律排在后面。
@@ -509,3 +516,17 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. T22 首启冒烟直接拿 `dist/Soloport/` 当被测对象(`HERDR_APP_HOME=dist/Soloport/home`、PATH 前置 `dist/Soloport/bin`),与安装后形状一致;直接搬目录要重跑 `pnpm dist`,经安装器安装则 `core` 由 NSIS 改写
     2. 本机 `%LOCALAPPDATA%\Programs\Soloport` 已装着旧 Electron 版,而新安装器装到同一路径、写同一 HKCU 卸载键 → T22 装之前必须先决定「先卸旧版」还是「改安装目录」,否则两个产品互相覆盖
     3. `make-installer` 在干净环境需要 NSIS 3.x(`winget install NSIS.NSIS`,或 `MAKENSIS_PATH`);要「一条命令出包」得另开任务加下载步骤
+- 环境操作 | 2026-12-06 卸载旧 Electron 版 Soloport(用户裁决「先卸旧版」):安装目录、桌面与开始菜单快捷方式、HKCU 卸载项 `{08304069-…}` 全部清空;`%APPDATA%\soloport` 原样保留,`store.json` 与其 `.bak` 另备份到 `.tmp/t22-backup/`(19:58)
+- T23 记录目录与旧版隔离 | 完成 | commit 待回填(下一条 docs 提交)
+  - 实现者:controller 自己写(微改动:一个路径常量 + 既有用例改期望 + 安装器文案 + 四层文档同步;先红后绿)
+  - 测试层:模块内单测 6/6 绿(`corepack pnpm -C cli test load`:改期望后 1 failed → 改 `PRODUCT_DIR` → 6 passed)| 模块间集成 无 | E2E 无 | 人工 0
+  - 证据:`corepack pnpm -C cli test` 101 passed;根 `corepack pnpm test` 420 passed;`corepack pnpm typecheck` exit 0;`corepack pnpm -C cli build` exit 0;`corepack pnpm dist` exit 0(127 文件);`MAKENSIS_PATH=<electron-builder 缓存 nsis-3.0.4.1> corepack pnpm make-installer` exit 0(Setup.exe 重建)
+  - 基线:e037fe83
+  - 评审:自审(非独立)——单常量 + 文案,不改跨模块接口、无新 seam;按 `code-review` 分级属纯文案/常量类,由 T22 冒烟兜底
+  - 裁决:
+    1. 用户 2026-12-06 裁决:新 CLI 记录目录用 `%APPDATA%\soloport-cli`(J-017),旧目录不读、不写、不迁移,遵守 brief 非目标第 2 条
+    2. brief 第 5 节第 87 条写死的 `%APPDATA%\soloport` 与 J-017 冲突;brief 冻结不改,门 3 统一修订
+  - 变更登记:改过 `cli/src/store/paths.ts`、`cli/src/store/load.test.ts`、`installer/soloport.nsi`(卸载文案与删除路径)、`spec.md`(记录文件默认 + 安装器段)、`tasks/T21.md`、`tasks/T22.md`、`DECISIONS.md`(+J-017);`brief.md` 未改
+  - 结论:
+    1. 旧版数据与 Electron 缓存原样留在 `%APPDATA%\soloport`(另有 `.tmp/t22-backup/` 备份);新 CLI 与安装器一切路径以 `%APPDATA%\soloport-cli` 为准
+    2. 将来若要「迁移旧数据」必须单开任务做显式转换:两边共用同一个 `store.json` 会互相覆盖字段(旧版有 `externalFilePath` 与整组 Electron 设置,新 CLI 写回时会丢掉)
