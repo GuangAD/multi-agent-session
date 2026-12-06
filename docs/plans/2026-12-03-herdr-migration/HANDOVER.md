@@ -19,13 +19,13 @@
 
 ## 0.5 怎么把仓库带到新机器
 
-**分支已推送**:`origin/feat/herdr-migration` 已与本地同步到 `068054fc`(2026-12-06 21:27,用户授权 push,提交 068054fc)。新机器最省事的一条路:
+**分支已推送**:`origin/feat/herdr-migration` 已与本地同步(2026-12-06 21:27 用户授权 push);最新提交就是本文件所在提交,用 `git log --oneline -1` 看。新机器最省事的一条路:
 
 ```bat
 git clone https://github.com/GuangAD/multi-agent-session.git
 cd multi-agent-session
 git switch feat/herdr-migration
-git log --oneline -1        :: 应是 068054fc
+git log --oneline -1        :: 应是本文件所在提交
 ```
 
 仓库自带 `.reference/`(39734 个文件,`.git` 约 133MB,工作树另占约 348MB),clone 会偏大但不再需要额外介质。
