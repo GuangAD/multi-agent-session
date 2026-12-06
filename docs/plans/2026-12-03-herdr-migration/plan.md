@@ -137,7 +137,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 4 项
       挡谁:T21
 
-- [ ] **T18 通知呈现**
+- [x] **T18 通知呈现**
       事项:I2
       交付:通知转系统通知,失败回退窗口内;点窗口内 toast 执行 action 并关闭。
       主测层:人工测试
@@ -367,8 +367,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
-- 暂停点 | 2026-12-06 首次暂停(完成 T17),之后 T1~T17 全部完成,下一步 T18(通知呈现),依赖 herdr 的 `notify()` 事件与出厂 toast mod 的移植;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除),提交前别 add;③**实现者模型改用当前会话模型(2026-12-06 用户裁决,T17 起生效,不再传 model 参数);④弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它;⑤T19 的 `keys.json` 要把 `global.ctrl-n` 绑到 `soloport-controller.ctrl-n`/`.new-session`,T20 给 `soloport-chrome` 块补 `window_drag:true`(T17 的两个 seam)
-- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费;T16:rail 形态没有设置入口(空态与标题行各有一处)、`DEFAULT_THEME` 兜底会把 `github-dark` 卡画成已选中、5 色横条第 3/5 格同色(accent 即 ansi4,契约所定)、两控件并发写的回包可能闪一次旧值、自绘控件无 a11y 语义、`cli.js` 双副本有漂移风险;T17:T20 要给 `soloport-chrome` 块补 `window_drag:true`、Ctrl+N 消费走 1s 采样泵有延迟、`soloport.selectedProject` 只在添加/聚焦时写(点选既有项目行不更新)、macOS 系统三灯不走 T17 关闭确认(目标平台 Windows)
+- 暂停点 | 2026-12-06 首次暂停(完成 T18),T1~T18 全部完成,进入 I3(布局与发行):下一步 T19(主题与随包 home 配置),依赖 CLI 的 `settings validate-home` 与各主题/JSON 字段;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除),提交前别 add;③**实现者模型改用当前会话模型(2026-12-06 用户裁决,T17 起生效,不再传 model 参数);④弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它;⑤T19 的 `keys.json` 要把 `global.ctrl-n` 绑到 `soloport-controller.ctrl-n`/`.new-session`,T20 给 `soloport-chrome` 块补 `window_drag:true`(T17 的两个 seam)
+- 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费;T16:rail 形态没有设置入口(空态与标题行各有一处)、`DEFAULT_THEME` 兜底会把 `github-dark` 卡画成已选中、5 色横条第 3/5 格同色(accent 即 ansi4,契约所定)、两控件并发写的回包可能闪一次旧值、自绘控件无 a11y 语义、`cli.js` 双副本有漂移风险;T17:T20 要给 `soloport-chrome` 块补 `window_drag:true`、Ctrl+N 消费走 1s 采样泵有延迟、`soloport.selectedProject` 只在添加/聚焦时写(点选既有项目行不更新)、macOS 系统三灯不走 T17 关闭确认(目标平台 Windows);T18:macOS AppleScript 正文换行未处理、系统通知退出码 0 不等于真的显示(AUMID/专注助手)
 - T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check home/mods/projects` exit 0 + 全目录 tsc 与 T10 基线 60 条逐类相同(零新增、`TS2304/2305` = 0)+ 回填与认领的桩驱动断言(修复轮 19/19)
@@ -438,7 +438,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. `app.theme` 按明暗分槽写:异明暗的主题卡必须灰显挡点击,否则是静默空操作;当前主题名读 `settings().theme`
     2. 产品设置只有两键(`defaultAgentId` / `closePromptDismissed`),写回只回写自己那一键,避免另一控件的乐观值被整份回包盖回去
     3. 入口可达性要看「最干净的场景」:空库首启、rail 形态、非仓库目录各走一遍,别只在有数据时验证
-- T17 命令接收器与自绘标题栏 | 完成 | commit 待回填
+- T17 命令接收器与自绘标题栏 | 完成 | commit 9a0028e6
   - 实现者:subagent(worker, 会话模型)| 上下文 30% → 待读 —— 这是「改用会话模型」口径生效的第一个任务(原 `magpie/workbuddy/deepseek-v4.1-flash` 限流)
   - 测试层:无自动化基座(契约如此);证据 = 三个 `herdr-app check`(controller / chrome / projects)全 exit 0 + 两个新目录 tsc 各 0 条诊断 + projects 全量改动前后均 60 条(类别集一致,零新增)| 人工 4 项待实机(T20/T22)
   - 基线:2519adef
@@ -450,3 +450,14 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 出厂 confirm 的 `yes()` 是 `run(p.command.name, p.command.args)`,关窗这种无参命令可以放心交给它;`nextCommand()` 只回命令名的坑只影响「需要回传文本/参数」的流程
     2. `setWindowTitle("Soloport")` 只在 `init()` 且非 `checking()` 时调一次,render 不调,全 home 无第二处争用
     3. Ctrl+N 的消费挂在 1s 采样泵上(`SAMPLE_MS`),按键到弹菜单最多约 1 秒,属可接受手感;唯一写入面是 `soloport.selectedProject`,点选既有项目行不更新它(T9/T10 既有 seam)
+- T18 通知呈现 | 完成 | commit 待回填
+  - 实现者:subagent(worker, 会话模型)| 上下文 34% → 待读
+  - 测试层:无自动化基座(契约如此);证据 = `herdr-app check` exit 0 + 新目录 tsc 0 条诊断 + 桩宿主 harness 10 条断言全绿(controller 复跑)| 人工 2 项待实机(T20/T22)
+  - 基线:9a0028e6
+  - 评审:reviewer(独立)——规格符合 ❌ / 代码质量需修复 / Critical 0 / **Important 1** / Minor 3。Important:`psQuote` 正则 `/['‘’‚‛]/g` 把四种弯引号也双写,会使含 `’` 的会话名显示成 `’’`,违反「不改写通知内容/标题含会话名」→ 修复:正则收窄为 `/'/g`,注释同步改为「只有 ASCII ' 是定界符需双写,弯引号是普通字符」;反向验证:harness 断言改成「弯引号原样」,临时改回旧正则 → exit 1(断言转红),改回 → 10/10 全绿。复审(新上下文)判 ADDRESSED / 无新增 → 可提交。Minor 3 挂起(macOS `appleString` 未处理换行、`closeOverlay` 异常并入失败判定无害、`jsconfig.json` 无害补件)
+  - 裁决:①「正在看该会话时不打扰」由 herdr 的 `notify()` 前置判断保证,本 mod 不再二次判断、无法从 props 反查聚焦会话;②窗口内 toast 与系统通知互斥:init 里 `deliver(p)` 成功即 `closeOverlay`,失败保留窗口内 toast 并置 failed 显示「系统通知不可用」,渲染始终先画窗口内 toast 避免空窗;③Windows PowerShell 走 `Windows.UI.Notifications`(ToastText02,title 进 Item0、body 进 Item1),`exec` 带 5s 超时,mac `osascript`、Linux `notify-send`,平台不明/失败返回 false 不重试;④窗口内点击先 `run(action)` 再 `closeOverlay`(无 action 也关层),图标缺失用 level 对应主题色方块兜底
+  - 变更登记:仅本文件勾选 + 完成块;五个新文件均为计划内,契约与 spec 未改
+  - 结论:
+    1. PowerShell 单引号串只有 ASCII `'`(U+0027) 是定界符;弯引号 `‘’‚‛` 是普通字符,双写会凭空多一个字符改写通知内容
+    2. 系统通知成功与否靠 `exec` 退出码(0=成功),但 AUMID/专注助手可能抑制真实显示——退出码 0 不等于用户一定看见,实机要确认
+    3. 窗口内 toast 与系统通知互斥是「转交成功即关覆盖层」;首版系统通知不接点击回调,只有窗口内 toast 能执行 action
