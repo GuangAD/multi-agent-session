@@ -146,7 +146,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 
 **I3 布局与发行**
 
-- [ ] **T19 主题与随包 home 配置**
+- [x] **T19 主题与随包 home 配置**
       事项:I3
       交付:9 套主题文件、`settings.json`、`shared.json`、`keys.json`(含 `Ctrl+N`)、`programs.json`(pi 保彩色)就位,并有脚本校验字段与引用。
       主测层:模块内单测
@@ -367,7 +367,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     2. `open_dialog`/`close_dialog` 属全局 `window`;`Context` 只有 notify/bind_keys/spawn/sleep/timer 等;弹层里 select 完要先起任务(`owner:null`)再关弹层
     3. 唯一名既要清回 space(`space.rename`),也要清回 tab(`tab.rename {name:""}`),否则标签栏永久显示 `soloport-new-…`
   - 挂起 Minor | `theme()` 返回 `Record<string,string>` 与 gpui-kit `Color = #${string}` 不兼容,全目录 14 条类型面噪音;`hc(["label"])` 不查退出码;cwd 反查命中未写回 `set-space`;`projects.newSession` 仍是死钩子(T17 接);数字键焦点需实机验
-- 暂停点 | 2026-12-06 首次暂停(完成 T18),T1~T18 全部完成,进入 I3(布局与发行):下一步 T19(主题与随包 home 配置),依赖 CLI 的 `settings validate-home` 与各主题/JSON 字段;开工前记得:①mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);②`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除),提交前别 add;③**实现者模型改用当前会话模型(2026-12-06 用户裁决,T17 起生效,不再传 model 参数);④弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它;⑤T19 的 `keys.json` 要把 `global.ctrl-n` 绑到 `soloport-controller.ctrl-n`/`.new-session`,T20 给 `soloport-chrome` 块补 `window_drag:true`(T17 的两个 seam)
+- 暂停点 | 2026-12-06 首次暂停(完成 T19),T1~T19 全部完成,下一步 T20(产品布局):`home/layouts/soloport.json` 从 0.1.20 `main.json` 派生,七个 mod 全接上;开工前记得:①**T20 必须处理 herdr 内置 mod 引用**(tabs/pane 等不在 home/mods 下),否则 `validateHome` 的 `validateLayoutMods` 会转红;②T20 给 `soloport-chrome` 块补 `window_drag:true`(T17 seam);③mode 侧真实类型核查用「临时 jsconfig + 两份 d.ts 跑 tsc、比基线零新增」的口径(`herdr-app check` 不查未执行分支);④`herdr-app.exe` 全路径 `/c/Users/Lenovo/AppData/Local/Programs/herdr-app/herdr-app.exe`,check 会再生 `gpui-kit.d.ts`(已在 `.gitignore` 排除);⑤**实现者/评审模型统一 workbuddy/deepseek-v4.1-flash(用户 2026-12-06 指令);⑥弹层方法只在全局 `window`(`globalThis.window`),从 herdr 导入 `window` 会遮蔽它
 - 挂起清单(门 3 汇总用) | T1:锁文件 libc 噪声、注册表 reset seam、`project --help` 退 2;T2:pid 存而未用/15s 阈值、BOM 与空文件当损坏、quarantine 不持锁、`addProject` 不归一化旧路径、锁用例用常量反推;T3:`matchProjectDir` 曾零覆盖(T4 已补用例);T6:exclude 条目写在 add 之前、git-runner 把信号杀死归一 GIT_MISSING、`--force=true` 无断言;T7:进程密集用例无显式超时、`GIT_MISSING` 防 skip 分支未跑;T9:rail 不做显示更多截断、标题行「+」由 T10 补、`hover.session` 死字段、折叠箭头依赖出厂 `workspace-chrome`;T10:`theme()` 与 gpui-kit `Color` 14 条类型噪音、`hc label` 不查退出码、cwd 反查命中未写回 set-space、`projects.newSession` 待 T17 接;T13:预览 `Editor` 点左键会夺焦点(宿主行为,实机判是否接受)、`MARKDOWN_EXT`/`PREVIEW_LIMIT` 导出无外部消费者、图片缓存会话内只增不减、WSL 下图片预览必失败;T14:弹层驱动的写不经部件写锁、未跟踪文件无「丢弃」也无 `+/−` 计数、纯暂存文件的「丢弃」是静默 no-op、`MM` 只出一个按钮、`anchorLine` 只定位首个改动行、无 HEAD 时「取消暂存」失败、弹层动作靠 500ms 定时器刷新、`palette`/`dialogs`/`dialogButton`/`closeSelf`/`errorText` 在两个新文件里重复;T15:`titleOf` 与 T9 会话行标题权威不同源、`agents.collapsed` 表只增不减、A↔B 互指 parent 会把两行都藏掉(病态数据,出厂蓝本环形保护都没有)、`renderAgentRow`/`statusDot` 只在本 mod 内消费;T16:rail 形态没有设置入口(空态与标题行各有一处)、`DEFAULT_THEME` 兜底会把 `github-dark` 卡画成已选中、5 色横条第 3/5 格同色(accent 即 ansi4,契约所定)、两控件并发写的回包可能闪一次旧值、自绘控件无 a11y 语义、`cli.js` 双副本有漂移风险;T17:T20 要给 `soloport-chrome` 块补 `window_drag:true`、Ctrl+N 消费走 1s 采样泵有延迟、`soloport.selectedProject` 只在添加/聚焦时写(点选既有项目行不更新)、macOS 系统三灯不走 T17 关闭确认(目标平台 Windows);T18:macOS AppleScript 正文换行未处理、系统通知退出码 0 不等于真的显示(AUMID/专注助手)
 - T11 续接、聚焦与标签认领 | 完成 | commit 9b8bcac5
   - 实现者:subagent(worker)| 上下文 43% → 47%(任务后读数)
@@ -450,7 +450,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. 出厂 confirm 的 `yes()` 是 `run(p.command.name, p.command.args)`,关窗这种无参命令可以放心交给它;`nextCommand()` 只回命令名的坑只影响「需要回传文本/参数」的流程
     2. `setWindowTitle("Soloport")` 只在 `init()` 且非 `checking()` 时调一次,render 不调,全 home 无第二处争用
     3. Ctrl+N 的消费挂在 1s 采样泵上(`SAMPLE_MS`),按键到弹菜单最多约 1 秒,属可接受手感;唯一写入面是 `soloport.selectedProject`,点选既有项目行不更新它(T9/T10 既有 seam)
-- T18 通知呈现 | 完成 | commit 待回填
+- T18 通知呈现 | 完成 | commit 232ff5a5
   - 实现者:subagent(worker, 会话模型)| 上下文 34% → 待读
   - 测试层:无自动化基座(契约如此);证据 = `herdr-app check` exit 0 + 新目录 tsc 0 条诊断 + 桩宿主 harness 10 条断言全绿(controller 复跑)| 人工 2 项待实机(T20/T22)
   - 基线:9a0028e6
@@ -461,3 +461,16 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. PowerShell 单引号串只有 ASCII `'`(U+0027) 是定界符;弯引号 `‘’‚‛` 是普通字符,双写会凭空多一个字符改写通知内容
     2. 系统通知成功与否靠 `exec` 退出码(0=成功),但 AUMID/专注助手可能抑制真实显示——退出码 0 不等于用户一定看见,实机要确认
     3. 窗口内 toast 与系统通知互斥是「转交成功即关覆盖层」;首版系统通知不接点击回调,只有窗口内 toast 能执行 action
+- T19 主题与随包 home 配置 | 完成 | commit 待回填
+  - 实现者:subagent(worker, 会话模型)| 上下文 37% → 待读
+  - 测试层:模块内单测 **5/5 绿**(契约 3 条 + 修复守卫 2 条,`cli/src/home-config/validate.test.ts`)| 模块间集成 无 | E2E 无 | 人工 1 项待实机(T20/T22 看外观)
+  - 证据:`corepack pnpm -C cli test validate` 5 passed;`pnpm -C cli build` exit 0;`node cli/dist/main.js settings validate-home --dir home` → `{"ok":true,...}` exit 0;`pnpm typecheck` exit 0;根 `pnpm test` **420/420**(本次沙箱未复现 3 条 ConPTY 失败)
+  - 基线:232ff5a5
+  - 评审:reviewer(独立)——规格符合 ❌ / 代码质量需修复 / Critical 1 / Important 0 / Minor 5。Critical:`github-dark` 只是 T16 卡片高亮兜底,herdr 的 `Person.theme` 缺省落到 `DEFAULT_DARK=graphite`,`home/settings.json` 缺 `theme` 键、validate 又不校验 → `validate-home` 假绿、完成标准 3 未落地。修复:settings.json 顶层加 `"theme": "github-dark"`,checkSettings 加同名断言,新增第 4 条测试(缺 theme → 失败且 field=theme);另收 Minor 4 条(布局 walk 环防护补数组分支、`workspace.panels` 判定加长度、core 相对路径只按 home 解析、测试改精确 file/field 断言并补第 5 条布局引用用例)。复审(新上下文)判 Critical 与 Minor 1/2/3 ADDRESSED、无新增 Critical/Important、可提交
+  - 反向验证(Critical):删掉 settings.json 的 theme 键 → `validate-home` exit 1、detail 含 `settings.json theme: 固定为 github-dark`;还原 → exit 0
+  - 裁决:①布局校验只在存在 `layouts/` 时做(T19 无布局,T20 生效),`validateLayoutMods` 已就位供 T20 用,不放宽判据——T20 派生布局时必须处理 herdr 内置 mod 引用(tabs/pane 等),否则 T20 会转红;②主题来源注释记在 `home/themes/README.md`(herdr `ThemeFile` 带 `deny_unknown_fields`,json 不能加 `//source` 键);③`settings.json` 的 core 用 `${HC}` 占位(T21 替换),validate 把占位当合法特例
+  - 变更登记:改过 `cli/src/commands/settings.ts`(加 validate-home)、新增 `cli/src/home-config/{validate.ts,validate.test.ts}`、`home/*.json` 与 `home/themes/*`;`cli/src/commands/index.ts` 与 `cli/src/main.ts` **不需要改**(settings 组已注册、已副作用 import);T19 契约测试条数 3 条不变,新增 2 条为修复守卫
+  - 结论:
+    1. herdr 的默认主题是它自己的 `DEFAULT_DARK=graphite`;要用随包 `github-dark` 必须在 settings.json 显式写 `theme`(裸字符串走 `ThemeChoice::One`),否则卡片高亮与实际显示会不一致
+    2. `validateHome` 只读、不抛、所有问题进 `errors`(带 file/field),失败命令走 `STORE_IO` + exit 1;布局校验用 `visited` 做环防护(数组与对象都登记)
+    3. 随包主题 JSON 必须纯净(不能带注释键),来源写 README;`${HC}` 由 T21 分发脚本替换成真实 hc.exe 路径
