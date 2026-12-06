@@ -19,13 +19,25 @@
 
 ## 0.5 怎么把仓库带到新机器
 
-这些提交**只在本地分支** `feat/herdr-migration`(未推送)。三种带过去的方式,任选:
+**分支已推送**:`origin/feat/herdr-migration` 已与本地同步到 `068054fc`(2026-12-06 21:27,用户授权 push,提交 068054fc)。新机器最省事的一条路:
 
-1. 直接拷整个工作目录(最省事):连同 `.git/`、`.reference/` 一起拷;再单独拷 `dist/Soloport-Setup-0.1.0.exe` 与 `.tmp/t22-backup/`(可选);
-2. 在旧机器 `git bundle create soloport.bundle --all`,新机器 `git clone soloport.bundle`;
-3. 推到远端再拉 —— **属于红线操作,需用户明确同意**;推送前先确认 `.reference/` 与 `.gitignore` 的处置。
+```bat
+git clone https://github.com/GuangAD/multi-agent-session.git
+cd multi-agent-session
+git switch feat/herdr-migration
+git log --oneline -1        :: 应是 068054fc
+```
 
-带过去之后在新机器上 `git log --oneline -1` 应看到本文档的提交,且 `git status` 干净;不要用「重新初始化仓库」的方式拷(会丢掉 T1~T26 的逐个提交,回退协议就没有基线了)。
+仓库自带 `.reference/`(39734 个文件,`.git` 约 133MB,工作树另占约 348MB),clone 会偏大但不再需要额外介质。
+
+其它两条路(仍可用):
+
+1. 直接拷整个工作目录:连同 `.git/`、`.reference/` 一起拷;再单独拷 `dist/Soloport-Setup-0.1.0.exe` 与 `.tmp/t22-backup/`(可选);
+2. 旧机器 `git bundle create soloport.bundle --all`,新机器 `git clone soloport.bundle`。
+
+**安装包不在仓库里**(`dist/` 被 ignore):要么在新机器上按 §2 重建,要么把 `dist/Soloport-Setup-0.1.0.exe` 单独拷过去。
+
+不要用「重新初始化仓库」的方式拷(会丢掉 T1~T26 的逐个提交,回退协议就没有基线了)。
 
 ## 1. 什么在仓库里、什么不在
 
