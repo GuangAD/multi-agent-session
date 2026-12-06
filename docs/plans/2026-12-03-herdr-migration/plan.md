@@ -1,6 +1,6 @@
 # herdr 迁移 · 切片
 
-> 2026-12-04 | 状态:草稿
+> 2026-12-04 | 状态:执行中(T1~T26 已完成,待 T22 发行冒烟与门 3;换机/恢复先读同目录 )
 
 ## 切片理由
 
@@ -581,3 +581,9 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. mod 弹层的唯一载体是 `openOverlay`;`window.open_dialog` 永远静默失败,别再写回去(已写进 spec「弹层唯一载体」)
     2. 弹层副本的 `props()` 是唯一状态入口,弹层里做的事不要在 init 期读全局活数据(spaces/panes 可能还没上报),要么重试要么在动作时现读
     3. 真机验收弹层靠「controller 用探针 openOverlay + `herdr-app shot` 截图」这条路,比桩宿主可靠(桩当初伪造了 global window,把这类问题全掩盖了)
+- 暂停点 | 2026-12-06 21:35(T26 提交后):
+  1. 已完成并提交:T1~T26(T22 除外);每块结论见上方开发记录,`git log --oneline` 可对账
+  2. 换机交接文档:`docs/plans/2026-12-03-herdr-migration/HANDOVER.md`(新机器从零构建、安装、自检、T22 清单、踩过的坑、恢复口令),恢复时**先读它**
+  3. 下一步:T22 发行冒烟(真机人工 5 项)→ 门 3(全量验证 + `manual-test.md` + 整特性终审 + `completion-report.md`)
+  4. 本机已卸载全部 Soloport 安装并删掉旧 electron-builder 产物;只剩未入库的 `dist/Soloport/` 与 `dist/Soloport-Setup-0.1.0.exe`(换机需重建或手动拷)
+  5. 已真机验证(截图)与未验证的分界见 HANDOVER §3/§5;未验证项不得当作通过
