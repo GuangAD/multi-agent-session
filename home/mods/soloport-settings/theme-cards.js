@@ -109,23 +109,20 @@ export function renderThemeCard(card, selected, onPick) {
   const name = typeof safe.name === "string" ? safe.name : "";
   const swatches = Array.isArray(safe.swatches) ? safe.swatches : [];
   const picked = selected === true;
-  // app.theme 只写「当前外观」那一半(herdr 的 with_theme 按明暗分槽):浅色卡在深色外观下点了
-  // 不会有任何反应,所以灰显并挡住点击,不让它变成静默空操作(评审 I1)。
+  // app.theme 只写当前外观那一半(herdr 的 with_theme 按明暗分槽):浅色卡在深色外观下直接 run
+  // 不会改可见主题。这里不禁用卡片,而是在 onPick 里由 main.js 的 applyTheme 写 settings.json 的
+  // appearance + theme 并提示重启 —— 用户点任何主题卡都要有明确反应(2026-12-07 用户裁决)。
   const dark = settings()?.dark !== false;
-  // 明暗不符才灰显:浅色卡只在浅色窗口可用、深色卡只在深色窗口可用
   const offAppearance = typeof safe.light === "boolean" && safe.light === dark;
   return v_flex().id(`settings-theme-${name}`).flex_1().min_w(0).gap(6).p(8).rounded(9)
     .border(1).border_color(picked ? t.accent : t.border)
     .bg(picked ? t.selected : t.raised)
-    .when(offAppearance, (el) => el.opacity(0.45))
-    .when(!offAppearance, (el) => el.cursor_pointer().hover((style) => style.bg(t.hover)))
+    .when(offAppearance, (el) => el.opacity(0.78))
+    .cursor_pointer().hover((style) => style.bg(t.hover))
     .tooltip(offAppearance
-      ? `${name}(${safe.light === true ? "浅色" : "深色"}主题):切换外观后生效`
+      ? `${name}(${safe.light === true ? "浅色" : "深色"}主题):点击切换外观并应用,重启后显示`
       : safe.light === true ? `${name}(浅色主题)` : `${name}(深色主题)`)
-    .on_click(() => {
-      if (offAppearance) return;
-      onPick();
-    })
+    .on_click(() => onPick())
     .child(h_flex().w_full().min_w(0).h(12).gap(1).rounded(4).overflow_hidden()
       .children(swatches.map((color) => div().flex_1().h_full().bg(hex(color, t.background)))))
     .child(h_flex().w_full().min_w(0).gap(4).items_center()

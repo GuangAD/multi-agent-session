@@ -16,8 +16,10 @@
 // import 只有 gpui-kit / gpui-base / herdr 与自身相对路径(跨 mod 复用只能拷文件:herdr 不支持跨 mod 导入,
 // 故 cli.js 是 home/mods/projects/cli.js 的剪裁副本)。
 import { View, div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, openOverlay, props, run, theme } from "herdr";
+import { Scrollbar, h_flex, v_flex } from "gpui-base";
+import { checking, closeOverlay, notify, openOverlay, props, run, settings, theme } from "herdr";
+import { patchHerdrSettings, readHerdrSettings } from "./herdr-settings.js";
+import { renderFontSettings } from "./font-settings.js";
 import { buildThemeCards, currentThemeName, renderThemeCard } from "./theme-cards.js";
 import { loadAgentOptions, loadProductSettings, renderProductSettings } from "./product-settings.js";
 
@@ -50,12 +52,37 @@ function closeSelf() {
  * 出错时:不抛;命令失败(未知主题名等)只 toast 一行中文,界面值不动(选中态仍由 settings() 派生)。
  * @param {string} name
  */
-function applyTheme(name) {
+/**
+ * 用途:选中一套主题 —— 唯一写入口是 run("app.theme", { name })(决策 1):herdr 自己把
+ * 主题名写进它的 settings.json,重启后仍是它;本 mod 不写 CLI 的 settings set。
+ *
+ * 2026-12-07 用户裁决:浅色主题在深色外观下 app.theme 写不进可见半边,点了没反应。
+ * 所以对浅色主题额外写 settings.json 的 appearance:"light" + theme:name,并提示重启生效。
+ * 深色主题维持原路(run app.theme 即时生效)。
+ *
+ * 怎么用:卡片点击回调;run() 是同步命令;写文件是异步任务,用 spawn。
+ * 出错时:不抛;命令/写失败只 toast 一行中文,界面值不动(选中态仍由 settings() 派生)。
+ * @param {string} name
+ * @param {boolean} light 该卡是否浅色主题
+ * @param {import("gpui-kit").Context} cx
+ */
+function applyTheme(name, light, cx) {
   try {
     run("app.theme", { name });
   } catch (error) {
     notify({ title: "切换主题失败", body: String(error), level: "error" });
+    return;
   }
+  if (!light) return;
+  // 浅色主题:app.theme 只写 dark 槽,可见外观没变;写 settings.json 让重启后进入浅色外观。
+  cx.spawn(async () => {
+    const ok = await patchHerdrSettings({ appearance: "light", theme: name });
+    notify({
+      title: ok ? "已选择浅色主题" : "浅色主题写入失败",
+      body: ok ? `${name}:重启 Soloport 后以浅色外观显示` : "无法写入 herdr 的 settings.json,请检查安装目录权限",
+      level: ok ? "info" : "error"
+    });
+  }, { owner: null });
 }
 
 /**
@@ -65,7 +92,7 @@ function applyTheme(name) {
  */
 export function openSettings() {
   if (checking()) return;
-  openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 420 });
+  openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 620 });
 }
 
 /**
@@ -75,14 +102,14 @@ export function openSettings() {
  * @param {string} selected
  * @returns {any[]} 行元素(renderThemeCard 按契约返回 unknown,children() 认不得 unknown)
  */
-function themeRows(cards, selected) {
+function themeRows(cards, selected, cx) {
   /** @type {any[]} */
   const rows = [];
   for (let index = 0; index < cards.length; index += THEMES_PER_ROW) {
     rows.push(h_flex().w_full().min_w(0).gap(8)
       // renderThemeCard 按契约返回 unknown,children() 收不得:在这里一次断言(不改卡片签名)
       .children(/** @type {any[]} */ (cards.slice(index, index + THEMES_PER_ROW).map((card) =>
-        renderThemeCard(card, card.name === selected, () => applyTheme(card.name))))));
+        renderThemeCard(card, card.name === selected, () => applyTheme(card.name, card.light === true, cx))))));
   }
   return rows;
 }
@@ -100,7 +127,8 @@ export default class SettingsDialog extends View {
       productError: null,
       agents: null,
       agentsFailed: false,
-      agentListOpen: false
+      agentListOpen: false,
+      herdrSettings: null
     };
     if (checking()) return; // herdr-app check 会真跑 init:不 exec(读 CLI 留到活宿主)
     cx.spawn(async (acx) => {
@@ -112,10 +140,14 @@ export default class SettingsDialog extends View {
       this.state.agents = agents.options;
       this.state.agentsFailed = agents.failed;
       acx.notify();
+      // 字体字号区要显示 herdr 的当前值(settings() 只读且不暴露 font 字段,直接读文件)。
+      const herdr = await readHerdrSettings();
+      this.state.herdrSettings = herdr.data;
+      acx.notify();
     });
   }
 
-  render() {
+  render(cx) {
     const t = palette();
     const cards = buildThemeCards();
     const selected = currentThemeName();
@@ -124,14 +156,19 @@ export default class SettingsDialog extends View {
       .child(h_flex().items_center()
         .child(div().flex_1().text_size(15).font_semibold().child("设置"))
         .child(div().text_size(11).text_color(t.dim).child("Esc")))
-      .child(v_flex().id("settings-scroll").flex_1().min_h(0).pt(8)
-        .overflow_y_scrollbar().mode("hover")
-        .child(div().text_size(11.5).font_medium().text_color(t.dim).child("主题"))
-        .child(cards.length === 0
-          ? v_flex().pt(6).child(div().text_size(11.5).text_color(t.dim)
-            .child("没有找到随包主题:themes/ 下缺文件时只剩 herdr 自带的那几套"))
-          : v_flex().w_full().min_w(0).pt(6).gap(8).children(themeRows(cards, selected)))
-        .child(renderProductSettings(this.state)))
+      // 滚动条独立成列(不压内容):settings-scroll 只扫描不画 bar,bar 作为兄弟节点放在同一相对容器。
+      .child(div().id("settings-scroll-wrap").relative().flex_1().min_h(0)
+        .child(v_flex().id("settings-scroll").size_full().pt(8).pr(8)
+          .overflow_y_scroll()
+          .child(div().text_size(11.5).font_medium().text_color(t.dim).child("主题"))
+          .child(cards.length === 0
+            ? v_flex().pt(6).child(div().text_size(11.5).text_color(t.dim)
+              .child("没有找到随包主题:themes/ 下缺文件时只剩 herdr 自带的那几套"))
+            : v_flex().w_full().min_w(0).pt(6).gap(8).children(themeRows(cards, selected, cx)))
+          .child(renderProductSettings(this.state))
+          .child(renderFontSettings(this.state.herdrSettings, cx))
+          .child(div().h(12).flex_none()))
+        .child(Scrollbar.vertical("settings-scroll").absolute().right(0).top(0).bottom(0)))
       .child(h_flex().flex_none().pt(10).justify_end()
         .child(h_flex().id("settings-close").h(32).px(14).items_center().rounded(8)
           .bg(t.solid).text_color(t.solid_foreground).text_size(12.5).font_medium()
