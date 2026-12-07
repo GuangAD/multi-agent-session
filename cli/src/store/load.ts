@@ -38,6 +38,8 @@ export interface Session {
 export interface Settings {
   defaultAgentId?: string
   closePromptDismissed?: boolean
+  /** 界面字号(px):写进 herdr settings.json 的 ui_font_size,重启应用生效。缺省 = 不改(herdr 默认 13)。 */
+  uiFontSize?: number
 }
 
 export interface Store {
@@ -197,6 +199,10 @@ function normalizeSettings(value: unknown): Settings {
   const closePromptDismissed = value['closePromptDismissed']
   if (typeof closePromptDismissed === 'boolean') {
     settings.closePromptDismissed = closePromptDismissed
+  }
+  const uiFontSize = value['uiFontSize']
+  if (typeof uiFontSize === 'number' && Number.isFinite(uiFontSize) && uiFontSize >= 10 && uiFontSize <= 24) {
+    settings.uiFontSize = uiFontSize
   }
   return settings
 }
