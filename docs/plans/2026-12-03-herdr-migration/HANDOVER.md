@@ -219,7 +219,7 @@ herdr-app.exe shot C:\Temp\shot.png
 13. **无 Node 提示被单行省略**(T22 实测):文案截成「…Error: her-」,方向对但信息不全;
 14. **core 重启后 `app` 残留**(T22 实测,与 M5 兜底一致):kept pane 的 `panes()[].app` 仍为原 agent,侧栏显示「运行中 · 状态未上报」而屏幕已回干净 shell;
 15. **旧 hook 残留文件常驻 Changes 列表**:仓库根 `.agents/hooks.json`、`.claude/settings.json`、`.codex/hooks.json`、`.pi/extensions/soloport-state.ts` 是旧 Electron 版 hook 注入产物,未跟踪也未 ignore —— 要么删掉(需授权),要么加进 `.gitignore`。
-16. 每次启动右下角弹 herdr 自带的「Updated to 0.1.20 / What changed」(`home/update-notes.json` 的 `presented` 为空)——要不要预置已看过标记(T22 又实测到一次);
+16. ~~每次启动弹「Updated to 0.1.20 / What changed」~~:已修 `9089a218` —— 根因是首装时 `update-notes.json` 不存在(`last_run=None` → 视为刚更新过),随包预置 `{"last_run":"0.1.20","presented":["0.1.20"]}` 即不再弹;**升级 herdr 版本时要把 `last_run`/`presented` 同步改成新版本号**,否则升级首启会弹一次 What's new(可视作特性);同提交修复安装段不停 core 导致覆盖安装报「不能打开要写入的文件」(卸载段同款两步移到 `File /r` 之前);
 17. 弹层 `init` 期 `location()` 为空是核心上报时机问题,现在靠重试绕过,根因未查;
 18. `openOverlay` 的 `modal` 拦不住 Esc(提交中的弹层仍可被 Esc 关);
 19. T25/T26 只有自审 + 截图,没有独立 reviewer;门 3 终审要看弹层这块;
