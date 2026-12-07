@@ -17,16 +17,10 @@ export interface HomeReport {
   errors: HomeError[]
 }
 
+// 2026-12-07 用户裁决:只随包一套主题(深色高对比),其余删除 —— 主题选择走 herdr 原生 Settings,
+// 那里的可选列表由 themes/ 目录内容决定,少文件即少选项。
 export const REQUIRED_THEMES = [
-  'graphite',
-  'ink',
-  'moss',
-  'atom-one-dark',
-  'github-dark',
-  'github-dark-hc',
-  'paper',
-  'vscode-light',
-  'github-light'
+  'github-dark-hc'
 ] as const
 
 export const THEME_FIELDS = ['background', 'foreground', 'selection', 'cursor'] as const
@@ -130,9 +124,9 @@ function checkSettings(settings: unknown, dir: string, errors: HomeError[]): voi
     addError(errors, file, 'core', `指向的文件不存在:${core}`)
   }
   // 默认主题必须显式写进随包 settings.json:herdr 的 Person.theme 缺省会落到它自己的
-  // DEFAULT_DARK(graphite),只有写了这一键才会用随包的 github-dark(完成标准 3)。
-  if (settings['theme'] !== 'github-dark') {
-    addError(errors, file, 'theme', '固定为 github-dark(随包默认主题)')
+  // DEFAULT_DARK(graphite)。2026-12-07 起随包只留 github-dark-hc 一套,默认与断言随之切换。
+  if (settings['theme'] !== 'github-dark-hc') {
+    addError(errors, file, 'theme', '固定为 github-dark-hc(随包唯一主题)')
   }
   if (settings['appearance'] !== 'dark') {
     addError(errors, file, 'appearance', '固定为 dark')

@@ -9,7 +9,7 @@
   "terminal_scroll_speed": 1,
   "minimum_contrast": 1.2,
   "appearance": "dark",
-  "theme": "github-dark",
+  "theme": "github-dark-hc",
   "layouts": {
     "main": {
       "sidebar_button": "rail",
@@ -17,5 +17,7 @@
       "helpers": "show"
     }
   },
-  "core": "${HC}"
+  "core": "${HC}",
+  "theme_light": "github-dark-hc",
+  "theme_dark": "github-dark-hc"
 }

@@ -7,15 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 const TEST_THEME_NAMES = [
-  'graphite',
-  'ink',
-  'moss',
-  'atom-one-dark',
-  'github-dark',
-  'github-dark-hc',
-  'paper',
-  'vscode-light',
-  'github-light'
+  'github-dark-hc'
 ] as const
 
 const TEST_ANSI = [
@@ -40,7 +32,7 @@ function themeFile(): Record<string, unknown> {
 
 function makeHome(): string {
   const dir = mkdtempSync(join(tmpdir(), 'soloport-home-'))
-  writeJson(dir, 'settings.json', { core: '${HC}', appearance: 'dark', theme: 'github-dark' })
+  writeJson(dir, 'settings.json', { core: '${HC}', appearance: 'dark', theme: 'github-dark-hc' })
   writeJson(dir, 'shared.json', { layout: 'soloport', 'workspace.panels': ['files', 'changes'], 'frame.welcomed': 'finished' })
   writeJson(dir, 'keys.json', { global: { 'ctrl-n': 'soloport-controller.ctrl-n' } })
   writeJson(dir, 'programs.json', { programs: { pi: { tint: false } } })
@@ -136,23 +128,23 @@ describe('validateHome', () => {
     await expect(validateHome(homeDir)).resolves.toEqual({ ok: true, errors: [] })
   })
 
-  it('删掉 themes/moss.json:失败且错误指出该文件', async () => {
+  it('删掉 themes/github-dark-hc.json:失败且错误指出该文件', async () => {
     homeDir = makeHome()
-    rmSync(join(homeDir, 'themes', 'moss.json'))
+    rmSync(join(homeDir, 'themes', 'github-dark-hc.json'))
     const { validateHome } = await import('./validate.js')
 
-    // 期望值来源:契约测试规格 #2「ok:false,错误含 moss」
+    // 期望值来源:契约测试规格 #2「ok:false,错误含主题名」(2026-12-07 起唯一主题是 github-dark-hc)
     const report = await validateHome(homeDir)
     expect(report.ok).toBe(false)
-    // 精确断言:错误必须指向缺失的那个文件,而不是恰好整段文本里出现 moss
-    expect(report.errors.some((e) => e.file === 'themes/moss.json')).toBe(true)
-    expect(reportErrors(report)).toContain('moss')
+    // 精确断言:错误必须指向缺失的那个文件,而不是恰好整段文本里出现主题名
+    expect(report.errors.some((e) => e.file === 'themes/github-dark-hc.json')).toBe(true)
+    expect(reportErrors(report)).toContain('github-dark-hc')
   })
 
   it('某主题的 ansi 改成 15 项:失败且错误指出 ansi 字段', async () => {
     homeDir = makeHome()
     const { validateHome } = await import('./validate.js')
-    const themePath = join(homeDir, 'themes', 'github-dark.json')
+    const themePath = join(homeDir, 'themes', 'github-dark-hc.json')
     const theme = JSON.parse(readFileSync(themePath, 'utf8')) as { ansi: string[] }
     theme.ansi = theme.ansi.slice(0, 15)
     writeFileSync(themePath, JSON.stringify(theme), 'utf8')
@@ -161,7 +153,7 @@ describe('validateHome', () => {
     const report = await validateHome(homeDir)
     expect(report.ok).toBe(false)
     // 精确断言:错误必须落在主题文件的 ansi 字段
-    expect(report.errors.some((e) => e.file === 'themes/github-dark.json' && e.field === 'ansi')).toBe(true)
+    expect(report.errors.some((e) => e.file === 'themes/github-dark-hc.json' && e.field === 'ansi')).toBe(true)
     expect(reportErrors(report)).toContain('ansi')
   })
   it('shared.json 的 layout 不是 soloport:失败且错误指出 layout(T22 首启守卫)', async () => {
