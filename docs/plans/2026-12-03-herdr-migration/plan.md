@@ -607,6 +607,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - 变更登记 | 2026-12-07 用户报设置弹窗三个问题并逐项裁决:①浅色主题(paper/github-light/vscode-light)在深色外观下被灰显禁点 —— 改为全部可点,点浅色卡时 `run("app.theme")` 后再写 herdr settings.json 的 `appearance:"light"`+`theme`,toast 提示重启;用户选「点了自动切浅色外观」。②无字体字号控件 —— 新增 `font-settings.js` 的 6 个 ± 控件(zoom/font_size/font_weight/terminal_line_height/terminal_cell_width/terminal_scroll_speed),写 herdr settings.json,重启生效;用户选「在自建设置里加控件写 settings.json」。③滚动条压内容 —— `overflow_y_scrollbar().mode("hover")` 改 `overflow_y_scroll()` + 兄弟节点 `Scrollbar.vertical("settings-scroll")`,内容 `pr(8)`。新增 `herdr-settings.js`(CAS 写文件,失败不抛)。弹窗高度 420→620。check 绿、类型诊断 0、真机截图三问题全验证;浅色写入另用「直接改 settings.json+重启」证明 appearance+theme 组合确实切浅色
 - 已知遗留 | 620px 弹窗下最后一行「终端滚动速度」需滚动才看全(截图可见),滚动条已独立成列不压内容,故判可用;若用户要首屏全显可再加高到 700(已试,占满 812 窗口 86%,放弃)
 - 变更登记 | 2026-12-07 用户圈出 pane 头部与终端内容之间的空白带询问成因:排查确认是布局根节点 `terminal_padding:[6,18]`(上下 18px),**继承自出厂 main.json**(herdr 原产品值,非我们引入;`layout.switch` 切回 main 对照截图同样存在);用户裁决收窄为 `[6,8]`,已改 `home/layouts/soloport.json`,热生效验证空白明显收窄、`errors:[]`
+- 变更登记 | 2026-12-07 用户对头部空隙继续收窄(「尝试 2」):`sheet-right-margin` 8→2px(右缘边条)、`main` 块 `pane.header.height` 32→26px(头部行自身高度,空带来自 32px 容器与约 20px 内容之差)。两处均热生效验证、`errors:[]`
 - 暂停点 | 2026-12-07(T22 技术项冒烟 + UI 回归后):
   1. 已完成并提交:T1~T26;T22 技术项通过、未勾选;门 3 未开
   2. 换机交接文档:`HANDOVER.md`(已按本机实况更正:旧 Electron 版仍在装、备份曾丢失、`dist/` 是旧的)
