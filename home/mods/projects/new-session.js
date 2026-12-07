@@ -248,10 +248,17 @@ function startFromMenu(state, agent, cx) {
  */
 function startEmptyFromMenu(state, cx) {
   const request = { projectId: state.projectId, path: state.path, agent: null };
+  // 与 startFromMenu 同款:先起任务(owner:null,不随弹层释放被取消),openNewSession 自己 notify 错误。
+  // Why closeSelf 在任务尾部而不是点击处:startEmptyFromMenu 的错误呈现依赖任务里的 notify,
+  // 立即关弹层会把刚弹的 toast 一起带走,表现为「点了没反应」(T22 真机定位,2026-12-07)。
   cx.spawn(async (acx) => {
-    await openNewSession(request, acx);
+    try {
+      await openNewSession(request, acx);
+    } catch (error) {
+      notify({ title: "新建空终端失败", body: errorText(error), level: "error" });
+    }
+    closeSelf(state);
   }, { owner: null });
-  closeSelf(state);
 }
 
 /** 数字键 1–9:序号即 orderedAgents 里的位置(与行尾提示一致)。

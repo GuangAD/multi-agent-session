@@ -608,6 +608,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - 已知遗留 | 620px 弹窗下最后一行「终端滚动速度」需滚动才看全(截图可见),滚动条已独立成列不压内容,故判可用;若用户要首屏全显可再加高到 700(已试,占满 812 窗口 86%,放弃)
 - 变更登记 | 2026-12-07 用户圈出 pane 头部与终端内容之间的空白带询问成因:排查确认是布局根节点 `terminal_padding:[6,18]`(上下 18px),**继承自出厂 main.json**(herdr 原产品值,非我们引入;`layout.switch` 切回 main 对照截图同样存在);用户裁决收窄为 `[6,8]`,已改 `home/layouts/soloport.json`,热生效验证空白明显收窄、`errors:[]`
 - 变更登记 | 2026-12-07 用户对头部空隙继续收窄(「尝试 2」):`sheet-right-margin` 8→2px(右缘边条)、`main` 块 `pane.header.height` 32→26px(头部行自身高度,空带来自 32px 容器与约 20px 内容之差)。两处均热生效验证、`errors:[]`
+- 变更登记 | 2026-12-07 用户报「点项目 + → 新建空终端没反应」,toast 探针真机定位(两层递进:先 5 针、再细分到 R 系列):真实根因是**我此前插探针时误删了 `openNewSession` 的 `let project;` 声明**,strict mode 下赋值即 ReferenceError;而「没反应」的呈现层根因是 **closeSelf 在点击处立即关弹层,把任务里的错误 toast 一起带走**(owner:null 任务本身没被杀)。修法:补回声明(探针全部清净)、`startEmptyFromMenu` 的 closeSelf 挪到任务尾部 + try/catch 兜底 notify;`startFromMenu`(agent 行)结构不受影响未改。用户真机复验通过:新标签页出现 + 侧栏新增 shell 会话(t6,store 双记录核对)。教训登记:①「点了没反应」优先怀疑错误呈现被弹层关闭吞掉,不是任务没跑;②hashline replace 整行替换会吞相邻行,插探针后必须 diff 自检
 - 暂停点 | 2026-12-07(T22 技术项冒烟 + UI 回归后):
   1. 已完成并提交:T1~T26;T22 技术项通过、未勾选;门 3 未开
   2. 换机交接文档:`HANDOVER.md`(已按本机实况更正:旧 Electron 版仍在装、备份曾丢失、`dist/` 是旧的)
