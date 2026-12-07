@@ -111,13 +111,19 @@
   - 为什么不能自动化:需要人手节奏的连续交互
   - 实际:
   - 结论:待执行
+- [ ] **M20**　关联验收:F1 的「按 $INSTDIR 强清进程」这一步(沙箱内验不了)
+  - 步骤:窗口开着 → 应用和功能里卸载 Soloport → 完成
+  - 预期:安装目录**彻底消失**(含 `bin\`);记录目录仍在(**第二条:**「是否同时删除项目与会话记录」选默认「否」;真机弹窗只在**非静默**卸载时出现)
+  - 为什么不能自动化:进程强清依赖调用方持有正常用户令牌;沙箱里的卸载器拿不到其它进程的 `Path`,这一步在测试环境恒为空转
+  - 实际:
+  - 结论:待执行
 
 ## 本次冒烟发现的缺陷 / 观察项
 
-- **F1 卸载不停 core,`bin\` 残留**(缺陷,建议 T22 修复):卸载脚本直接 `RMDir /r "$INSTDIR"`,不先 `hc server stop`;`hc.exe`/`herdr-core.exe` 仍在运行时被占,实测残留 `bin\hc.exe`、`bin\conpty\`,必须手动 `hc server stop` + 结束进程后才能删净。
-- **F2 记录目录曾被删,单次复验不复现**(待确认):连续多次跑卸载后 `%APPDATA%\soloport-cli` 整个消失;随后干净单次静默卸载两次均保留数据。序列见 plan.md T22 块,门 3 据此复看 `.nsi` 的 `MessageBox … /SD IDNO` 分支。
-- **F3 agent 菜单 popup 被高度裁切**(缺陷,与交接文档「已知未解决 2」同根):popup 高度按 `9*30+70` 写死,「新建空终端 / 在 worktree 中新建… / 新建项目…」落在可视区外。
-- **F4 Changes 未跟踪文件计数为 `+0 −0`**(缺陷,轻微):4 个 `A` 状态文件应为 `+N −0`。
+- **F1 卸载不停 core,`bin\` 残留**(已修,commit `dccf1d57`):卸载段现在先 `hc.exe server stop`(`HC_SESSION=soloport`)再删目录,并加一步「只杀 `$INSTDIR` 下的 herdr-app/hc 进程」兜住窗口没关的情况。**验证范围**:停 core 一步已实测(`stop-exit=0` + `{"stopped":true}`);按路径强清在沙箱内验不了——受限令牌下 `Get-Process` 的 `Path` 全为空(对照实验:同一句命令在普通 bash 里能列出路径、在 nsExec 子进程里为空),**留 M20 在真机卸载器里复验**。
+- **F2 静默卸载会删掉记录目录**(缺陷,已定位并修复,commit `dccf1d57`):根因不是猜测——带日志的构建证明静默卸载落到了 `branch=remove` 分支,即 `MessageBox … /SD IDNO` 的静默默认值没按「否」生效。修法:在 MessageBox 之前显式 `IfSilent SoloportKeepData`。**验证**:app+core 都在跑时静默卸载,`%APPDATA%\soloport-cli\store.json` 保留(两次复验,一次数据 480B、一次 556B 均在)。
+- **F3 agent 菜单没有「新建空终端」**(缺陷,已修,commit `12327e8b`):先前记成「popup 被裁切」是**误判**——逐行看渲染代码,菜单里根本没有这三项。「在 worktree 中新建 / 新建项目」实际落在项目行菜单与标题行「+」(`pickFolder`),可达;但**「新建空终端」(带记录、进侧栏的空 shell 会话)全产品无入口**,只能从 herdr 原厂 `+` 建,而那种终端按 D6 不进列表。修法:`openNewSession` 允许 `agent` 缺省(不传 `argv`),agent 菜单底部补一行「›_ 新建空终端」,高度按 +1 行 + 分隔线重算。**验证**:`herdr-app check` 通过、截图确认该行出现且页脚未被裁;`tab.new` 不带 `argv` 实测起干净 pwsh(功能面已验证到 herdr 层,点这一行本身留 M13~M19 同一批手点)。
+- **F4 Changes 未跟踪文件计数为 `+0 −0`**(已修,commit `b2b022e5`):`git diff --numstat` 不含未跟踪文件,补一遍读文本数行(上限 20 个文件、单文件 400KB,读失败/二进制/超限保持 0)。截图复验:4 个未跟踪文件显示 `+30 / +81 / +48 / +34`,合计 `+260 −4`。
 - **F5 无 Node 提示单行省略**(观察):文案被裁成「…Error: her-」,信息不完整但方向正确。
 - **F6 core 重启后 `app` 残留**(观察,与 M5 兜底一致):kept pane 的 `panes()[].app` 仍是原 agent,侧栏显示该会话「运行中 · 状态未上报」,而屏幕已是干净 shell。D5 的「app 非空即该 agent」在此场景会略滞后于真实身份。
 - **F7 旧 hook 残留文件常驻 Changes 面板**(观察):仓库根 `.agents/hooks.json`、`.claude/settings.json`、`.codex/hooks.json`、`.pi/extensions/soloport-state.ts` 是旧 Electron 版 hook 注入产物,未跟踪也未 ignore,Changes 面板每次都会列出。建议删除或加 `.gitignore`(需授权)。
@@ -130,6 +136,6 @@
 
 ## 结果
 
-- 已勾选 12 / 未勾选 7;未勾选里失败 0、未执行 7。
+- 已勾选 12 / 未勾选 8;未勾选里失败 0、未执行 8(M13~M20)。
 - 失败项与遗留事项:F1~F7(见上),另 `plan.md` 末尾「挂起清单」与「挂起清单补记」未清。
-- 结论:T22 的技术项全部通过,**M13~M19 需用户点一遍**才能勾完;F1 建议作为 T22 的子修复(卸载前停 core)。
+- 结论:T22 的技术项全部通过;**M13~M20 需用户点一遍**才能勾完。F1/F2/F3/F4 已在本轮修掉(`dccf1d57` / `12327e8b` / `b2b022e5`),F5/F6/F7 是观察项,留给门 3 判。

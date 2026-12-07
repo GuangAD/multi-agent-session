@@ -200,19 +200,21 @@ herdr-app.exe shot C:\Temp\shot.png
 
 - 旧版安装器产出的 `Soloport-0.1.0-setup.exe` 与本项目 Setup 都会装到 `%LOCALAPPDATA%\Programs\Soloport`。**2026-12-07 已在本机执行「先卸旧版、再装新版」**:旧版静默卸载(目录、HKCU 卸载键、桌面/开始菜单快捷方式全部清掉,`%APPDATA%\soloport` 旧数据保留),随后新版静默安装成功。新机器若存在旧版,同样先卸载;卸载前先把 `%APPDATA%\soloport\store.json` 备份一份(旧版卸载器 `deleteAppDataOnUninstall:false`,但别依赖它)。
 
-### 4.7 卸载不先停 core,`bin\` 会残留(T22 实测,未修)
+### 4.7 卸载不停 core 会残留 `bin\`,静默卸载还会删掉记录(T22 实测,已修 `dccf1d57`)
 
-- 症状:静默卸载后安装目录里还剩 `bin\hc.exe`、`bin\conpty\`;`RMDir /r "$INSTDIR"` 被运行中的 core 占住,报 `Device or resource busy`,连 `rm -rf` 都删不掉。
-- 现因:`installer/soloport.nsi` 的 Uninstall 段直接删目录,不先 `hc server stop`;而 herdr-core 的设计就是「窗口关了终端还活着」(ADR-0002),用户卸载时 core 十有八九在跑。
-- 绕过(当前唯一办法):卸载前先 `bin\hc.exe server stop`(`HC_SESSION=soloport`),必要时再 `taskkill` 掉残留 `hc.exe`,然后才跑卸载器。
-- 建议修法:Uninstall 段在 `RMDir /r` 之前加一次 `hc server stop`(`ExecWait`),失败不阻断。
+- 症状一:卸载后安装目录里还剩 `bin\hc.exe`、`bin\conpty\`;`RMDir /r "$INSTDIR"` 被运行中的 core 占住,连 `rm -rf` 都删不掉。
+- 症状二(更严重):**静默卸载把 `%APPDATA%\soloport-cli` 删了**,而设计是默认「否」保留记录。
+- 现因一:`installer/soloport.nsi` 的 Uninstall 段直接删目录,不先停 core;herdr-core 的设计就是「窗口关了终端还活着」(ADR-0002),用户卸载时 core 十有八九在跑。
+- 现因二:静默卸载里 `MessageBox … /SD IDNO` 的默认真没生效——用带日志的构建证明它走到了 `branch=remove`。
+- 修法:Uninstall 段先 `nsExec` 跑 `cmd /c set HC_SESSION=soloport&& "…\bin\hc.exe" server stop`,再按 `$INSTDIR` 路径强清残留进程(只杀自己目录下的,用户自装 Herdr 也叫同名 exe),删目录后若 `bin\` 仍在则弹中文提示;删数据前显式 `IfSilent SoloportKeepData`。
+- 未验完的一步:「按 `$INSTDIR` 强清进程」在沙箱里恒为空转(受限令牌下 `Get-Process` 的 `Path` 全为空),依赖真机卸载器复验 → `manual-test.md` 的 M20。
 
 ## 5. 已知未解决 / 待定(门 3 汇总时判)
 
-9. **卸载不先停 core → `bin\` 残留**(T22 实测,见 §4.7):建议 T22 子修复,Uninstall 段先 `hc server stop`;
-10. **连续多次卸载后 `%APPDATA%\soloport-cli` 曾整体消失**(T22 实测,待确认):随后干净单次静默卸载两次均保留数据;门 3 需复看 `.nsi` 的 `MessageBox … /SD IDNO` 分支是否在某条路径上落到 `IDYES`;
-11. **agent 菜单 popup 裁切**(与上条 2 同根):按 `9*30+70` 写死高度时,下方「新建空终端 / 在 worktree 中新建… / 新建项目…」落在可视区外,用户看不到入口;
-12. **Changes 未跟踪文件计数 `+0 −0`**(T22 实测,轻微):4 个 `A` 状态文件应为 `+N −0`;
+9. ~~卸载不先停 core → `bin\` 残留~~:已修 `dccf1d57`(见 §4.7);「按 `$INSTDIR` 强清」留 M20 真机复验;
+10. ~~静默卸载会删掉记录目录~~:已定位并修复 `dccf1d57`(`MessageBox /SD` 静默默认值未生效 → 显式 `IfSilent`),两次复验记录目录都在;
+11. ~~agent 菜单缺「新建空终端」~~:已修 `12327e8b`(原记的「popup 裁切」是误判;真缺口是空终端无入口)。「在 worktree 中新建 / 新建项目」在项目行菜单与标题行「+」,可达;
+12. ~~Changes 未跟踪文件计数 `+0 −0`~~:已修 `b2b022e5`(读文本数行,上限 20 文件 / 400KB);
 13. **无 Node 提示被单行省略**(T22 实测):文案截成「…Error: her-」,方向对但信息不全;
 14. **core 重启后 `app` 残留**(T22 实测,与 M5 兜底一致):kept pane 的 `panes()[].app` 仍为原 agent,侧栏显示「运行中 · 状态未上报」而屏幕已回干净 shell;
 15. **旧 hook 残留文件常驻 Changes 列表**:仓库根 `.agents/hooks.json`、`.claude/settings.json`、`.codex/hooks.json`、`.pi/extensions/soloport-state.ts` 是旧 Electron 版 hook 注入产物,未跟踪也未 ignore —— 要么删掉(需授权),要么加进 `.gitignore`。
