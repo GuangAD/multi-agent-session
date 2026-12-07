@@ -65,6 +65,12 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Section "Soloport" SecMain
   ; 快捷方式与卸载登记都落在当前用户下,不碰机器级设置。
   SetShellVarContext current
+  ; 覆盖安装前先停旧版进程(T22 实测):窗口可以没开,但 core 按 ADR-0002 会一直在跑,
+  ; File /r 覆盖 bin\hc.exe 时报「不能打开要写入的文件」。新装机时 hc.exe 不存在,两步都是空操作。
+  nsExec::ExecToLog 'cmd /c set HC_SESSION=soloport&& $\"$INSTDIR\bin\hc.exe$\" server stop'
+  Sleep 1200
+  nsExec::ExecToLog 'powershell -NoProfile -Command "Get-Process herdr-app,hc -ErrorAction SilentlyContinue | Where-Object Path -Like \$\"$INSTDIR*\$\" | Stop-Process -Force -ErrorAction SilentlyContinue"'
+  Sleep 800
   ; $LOCALAPPDATA\Programs\Soloport 在免管理员权限下可写,不需要提权。
   SetOutPath "$INSTDIR"
   File /r "${APP_ROOT}\*"
