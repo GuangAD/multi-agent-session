@@ -226,6 +226,8 @@ herdr-app.exe shot C:\Temp\shot.png
 20. `pnpm lint` 本就是红的(旧 `src/` 与出厂风格 `.js`,外加 `scripts/*.mjs` 的 19 条 TS 规则),要不要给 `**/*.mjs` 关规则单开 chore;
 21. macOS 非目标:三灯区域、关闭确认、通知(AppleScript 换行)都没在 mac 上验;
 22. `dist.mjs` / `make-installer.mjs` 的若干细项(异常分支二次 rm、`cli/dist` 是否过期、`VI_VERSION` 预发布版本)——见 `plan.md`「挂起清单补记(T21)」。
+23. **删主题文件后布局可能应用失败**(2026-12-07 实测):herdr 把主题点击持久化在 `layouts/.state/<layout>.json` 的 `theme.light/dark` 双槽;若该槽指向的主题文件被删(随包主题收敛就会发生),启动报 `layouts/soloport.json was not applied: theme "…" is not one of …`,窗口回落出厂布局。清掉 `.state` 文件(或把槽值改回存在主题)重启即愈。防复发口径:动 `home/themes/` 时连同 `.state/` 一起清。
+24. **随包主题已收敛为单套** `github-dark-hc`(2026-12-07 用户裁决):ANSI 用 Campbell 高饱和,边框/强调/选区/光标已压暗;settings.json 的 theme 双槽都指向它。`REQUIRED_THEMES`/validate 断言/102 条测试已同步。往后再加主题 = 放回 `home/themes/*.json` + 更新 `REQUIRED_THEMES` 与测试。
 
 ## 6. 提交指针(便于对账)
 
