@@ -206,14 +206,18 @@ export function renderSessionRow(cx, row, opts, t) {
   const safe = row && typeof row === "object" ? row : {};
   const state = opts && typeof opts === "object" ? opts : {};
   const stale = state.stale === true;
+  // 当前会话高亮(2026-12-07 用户要求):聚焦终端绑定的活记录行,常驻 t.selected 底 + 前景色标题。
+  const focused = state.focused === true;
   const exited = safe.state === "exited";
   const title = String(safe.title ?? "");
   const branch = typeof safe.branch === "string" ? safe.branch : "";
   const tail = `${safe.worktree === true ? "⑂" : ""}${branch}`;
-  const titleColor = exited ? t.dim : safe.status === "working" ? WORKING_TITLE_COLOR : t.muted;
+  const titleColor = focused ? t.foreground
+    : exited ? t.dim : safe.status === "working" ? WORKING_TITLE_COLOR : t.muted;
   return h_flex().id(`session-${safe.id}`)
     .h(SESSION_ROW_H).pl(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(t.hover))
+    .when(focused, (el) => el.bg(t.selected))
+    .hover((s) => s.bg(focused ? t.selected : t.hover))
     .on_mouse_down("right", (_event, cx) => {
       // T12 会话菜单:右键与左键互不干扰(右键不开终端),先挡住冒泡再弹层
       cx.stop_propagation();
@@ -279,13 +283,14 @@ export function renderProject(cx, p, rows, opts) {
     return container;
   }
   const shown = list.slice(0, MORE_LIMIT);
+  const focusedId = typeof outer.focusedSessionId === "string" ? outer.focusedSessionId : null;
   for (const row of shown) {
-    container.child(renderSessionRow(cx, row, { stale: staleIds.has(row.id) }, t));
+    container.child(renderSessionRow(cx, row, { stale: staleIds.has(row.id), focused: row.id === focusedId }, t));
   }
   if (list.length > MORE_LIMIT) {
     if (isExpanded(safe.id)) {
       for (const row of list.slice(MORE_LIMIT)) {
-        container.child(renderSessionRow(cx, row, { stale: staleIds.has(row.id) }, t));
+        container.child(renderSessionRow(cx, row, { stale: staleIds.has(row.id), focused: row.id === focusedId }, t));
       }
       container.child(renderMoreRow(safe.id, "收起", () => setExpanded(safe.id, false), t));
     } else {
