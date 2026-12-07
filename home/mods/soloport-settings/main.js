@@ -7,6 +7,7 @@
 // (dialog 的 Esc 关最上层弹层,自己再处理一次会关到别人那层)。
 //
 // 三块内容:
+// 三块内容(2026-12-07 用户裁决:字体字号区删除,其余设置走 herdr 原生 Settings,本弹窗只留这些):
 //   1. 主题卡 — buildThemeCards() 按 themes() 顺序取白名单 9 套;选中即 run("app.theme", { name });
 //      选中态从 settings()?.theme 派生(决策 3),不落本地状态。
 //   2. 产品设置 — product-settings.js 的两个控件,写 CLI store(决策 4)。
@@ -18,8 +19,7 @@
 import { View, div } from "gpui-kit";
 import { Scrollbar, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, openOverlay, props, run, settings, theme } from "herdr";
-import { patchHerdrSettings, readHerdrSettings } from "./herdr-settings.js";
-import { renderFontSettings } from "./font-settings.js";
+import { patchHerdrSettings } from "./herdr-settings.js";
 import { buildThemeCards, currentThemeName, renderThemeCard } from "./theme-cards.js";
 import { loadAgentOptions, loadProductSettings, renderProductSettings } from "./product-settings.js";
 
@@ -92,7 +92,7 @@ function applyTheme(name, light, cx) {
  */
 export function openSettings() {
   if (checking()) return;
-  openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 620 });
+  openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 480 });
 }
 
 /**
@@ -128,7 +128,6 @@ export default class SettingsDialog extends View {
       agents: null,
       agentsFailed: false,
       agentListOpen: false,
-      herdrSettings: null
     };
     if (checking()) return; // herdr-app check 会真跑 init:不 exec(读 CLI 留到活宿主)
     cx.spawn(async (acx) => {
@@ -139,10 +138,6 @@ export default class SettingsDialog extends View {
       const agents = await loadAgentOptions();
       this.state.agents = agents.options;
       this.state.agentsFailed = agents.failed;
-      acx.notify();
-      // 字体字号区要显示 herdr 的当前值(settings() 只读且不暴露 font 字段,直接读文件)。
-      const herdr = await readHerdrSettings();
-      this.state.herdrSettings = herdr.data;
       acx.notify();
     });
   }
@@ -165,9 +160,7 @@ export default class SettingsDialog extends View {
             ? v_flex().pt(6).child(div().text_size(11.5).text_color(t.dim)
               .child("没有找到随包主题:themes/ 下缺文件时只剩 herdr 自带的那几套"))
             : v_flex().w_full().min_w(0).pt(6).gap(8).children(themeRows(cards, selected, cx)))
-          .child(renderProductSettings(this.state))
-          .child(renderFontSettings(this.state.herdrSettings, cx))
-          .child(div().h(12).flex_none()))
+          .child(renderProductSettings(this.state)))
         .child(Scrollbar.vertical("settings-scroll").absolute().right(0).top(0).bottom(0)))
       .child(h_flex().flex_none().pt(10).justify_end()
         .child(h_flex().id("settings-close").h(32).px(14).items_center().rounded(8)
