@@ -52,7 +52,10 @@ export async function scanPi(
 function piBucketName(projectPath: string): string {
   // 尾分隔符不参与编码(matchProjectDir 也按去掉尾分隔符的口径比较路径)
   const trimmed = projectPath.replace(/[\\/]+$/, '')
-  return `--${trimmed.replace(/[:\\]/g, '-')}--`
+  // T22 修复(2026-12-07):CLI store 归一化后存的是正斜杠路径(D:/x/y),`/` 原来不参与编码,
+  // 算出的桶名 `--D:/x--` 永远对不上 pi 实际写的 `--D--x--`,导入恒 0 条。pi 的 Windows 桶名里
+  // `:`、`\`、`/` 三者都编码成一个 `-`,正反斜杠路径编码结果相同,一并替换即两形态通吃。
+  return `--${trimmed.replace(/[:\\/]/g, '-')}--`
 }
 
 // 大小写折叠只发生在比较侧:Windows 目录大小写不敏感,同一个项目可能被 pi 记成不同大小写的桶名;
