@@ -141,10 +141,27 @@ SectionEnd
 Section "Uninstall"
   SetShellVarContext current
 
+  ; 卸载前先把自己的进程停干净(T22 F1):herdr-core 的设计是「窗口关了终端还在」,用户点卸载时
+  ; bin\hc.exe 的 connect / serve / hold 三件套通常还活着,RMDir /r 会被它们占住,残留 bin\。
+  ; 两步:先让我们的 session 优雅停(终端不留孤儿),再按 $INSTDIR 路径强清 —— 不能按进程名一刀切,
+  ; 用户自己装的 Herdr 也叫 herdr-app.exe / hc.exe。
+  nsExec::ExecToStack 'cmd /c set HC_SESSION=soloport&& $\"$INSTDIR\bin\hc.exe$\" server stop'
+  Pop $0
+  Pop $1
+  Sleep 1200
+  ; 强清:只杀 $INSTDIR 下的进程 —— 用户自己装的 Herdr 也叫 herdr-app.exe / hc.exe,绝不能按进程名一刀切。
+  ; 内层引号必须是 \"(PowerShell -Command 的参数解析),NSIS 里写成 \$\"。
+  nsExec::ExecToStack 'powershell -NoProfile -Command "Get-Process herdr-app,hc -ErrorAction SilentlyContinue | Where-Object Path -Like \$\"$INSTDIR*\$\" | Stop-Process -Force -ErrorAction SilentlyContinue"'
+  Pop $0
+  Pop $1
+  Sleep 800
+
   ; 先问数据,再删程序:默认「否」只删安装目录,保留 %APPDATA%\soloport-cli(brief 第 5 节第 87 条;J-017:与旧 Electron 版目录隔离)。
+  ; 静默卸载不依赖 MessageBox 的 /SD 语义(T22 F2:实测静默时落到了「删除数据」分支),显式 IfSilent 先跳「保留」。
+  IfSilent SoloportKeepData
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
     "是否同时删除项目与会话记录($APPDATA\soloport-cli)?$\r$\n$\r$\n选「否」将保留记录,下次安装还能看到原有项目。agent 对话与磁盘文件不受影响。" \
-    /SD IDNO IDYES SoloportRemoveData IDNO SoloportKeepData
+    IDYES SoloportRemoveData IDNO SoloportKeepData
 
   SoloportRemoveData:
     RMDir /r "$APPDATA\soloport-cli"
@@ -160,6 +177,9 @@ Section "Uninstall"
     DeleteRegKey HKCU "Software\Soloport"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir /r "$INSTDIR"
+    ; 还有进程活着时 RMDir 会静默留下锁住的文件(沙箱外由上面那步强清兜住,这里只提示结果)。
+    IfFileExists "$INSTDIR\bin\*.*" 0 +2
+    MessageBox MB_ICONINFORMATION "安装目录里还有文件($INSTDIR)没删掉,重启后手动删一下即可。项目与会话记录不受影响。"
 SectionEnd
 
 Function .onInit
