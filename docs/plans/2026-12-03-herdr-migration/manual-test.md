@@ -69,7 +69,7 @@
 ### 待用户点一下(鼠标/键盘交互,自动化不可行)
 
 - [ ] **M13**　关联验收:T22 完成标准 3(关闭提示)
-  - 步骤:点自绘标题栏的 `✕`
+  - 步骤:点合并后顶栏最右的 `✕`(窗口按钮已随标题栏合并搬到 `soloport-tabs` 行尾)
   - 预期:弹确认「后台仍有 N 个终端在运行,重新打开可继续」;取消不关窗;确认后关窗且终端存活
   - 代码依据:`soloport-chrome/main.js` 按 `terminals()` 活数 + CLI `closePromptDismissed` 决定是否开 `confirm` 层,`command: { name: "window.close" }`
   - 为什么不能自动化:标题栏按钮是自绘 UI,`herdr-app do` 只能发命令、不能发鼠标点击

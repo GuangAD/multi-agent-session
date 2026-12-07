@@ -2,7 +2,8 @@
 // 相对出厂版的差异只有一处:窗口按钮与只服务它的宽度计算已删除(见 render() 里的 Why)。
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, checking, run, openOverlay, theme, shared, setShared, layout, settings, setWindowTitle } from "herdr";
+import { windowControls } from "./window-controls.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -53,6 +54,9 @@ function savedPanels() {
 
 export default class Tabs extends View {
   init() {
+    // herdr-app check 没有 OS 窗口;真启动时每次启动重设一次(不跨重启)。
+    // 合并标题栏后由本 mod 承接(原 soloport-chrome 块已从布局删除)。
+    if (!checking()) setWindowTitle("Soloport");
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
@@ -269,6 +273,8 @@ export default class Tabs extends View {
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
-        .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg"))));
+        .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg"))))
+      // 合并标题栏:窗口按钮从 soloport-chrome 搬来,贴在标签行最右;关闭走带终端确认的链。
+      .child(windowControls());
   }
 }
