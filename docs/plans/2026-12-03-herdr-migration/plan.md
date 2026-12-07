@@ -609,6 +609,7 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
 - 变更登记 | 2026-12-07 用户圈出 pane 头部与终端内容之间的空白带询问成因:排查确认是布局根节点 `terminal_padding:[6,18]`(上下 18px),**继承自出厂 main.json**(herdr 原产品值,非我们引入;`layout.switch` 切回 main 对照截图同样存在);用户裁决收窄为 `[6,8]`,已改 `home/layouts/soloport.json`,热生效验证空白明显收窄、`errors:[]`
 - 变更登记 | 2026-12-07 用户对头部空隙继续收窄(「尝试 2」):`sheet-right-margin` 8→2px(右缘边条)、`main` 块 `pane.header.height` 32→26px(头部行自身高度,空带来自 32px 容器与约 20px 内容之差)。两处均热生效验证、`errors:[]`
 - 变更登记 | 2026-12-07 用户报「点项目 + → 新建空终端没反应」,toast 探针真机定位(两层递进:先 5 针、再细分到 R 系列):真实根因是**我此前插探针时误删了 `openNewSession` 的 `let project;` 声明**,strict mode 下赋值即 ReferenceError;而「没反应」的呈现层根因是 **closeSelf 在点击处立即关弹层,把任务里的错误 toast 一起带走**(owner:null 任务本身没被杀)。修法:补回声明(探针全部清净)、`startEmptyFromMenu` 的 closeSelf 挪到任务尾部 + try/catch 兜底 notify;`startFromMenu`(agent 行)结构不受影响未改。用户真机复验通过:新标签页出现 + 侧栏新增 shell 会话(t6,store 双记录核对)。教训登记:①「点了没反应」优先怀疑错误呈现被弹层关闭吞掉,不是任务没跑;②hashline replace 整行替换会吞相邻行,插探针后必须 diff 自检
+- 变更登记 | 2026-12-07 用户两次收窄设置弹窗(最终形态):第一次删字体字号区(保留主题卡 + 产品两项,删 `font-settings.js`,高度 620→480);第二次**主题卡也删**(只留「默认 agent」「关闭窗口时不再提示」,删 `theme-cards.js` 与 `herdr-settings.js`,高度→360)。主题/外观/字体字号全部走 herdr 原生 Settings(`Ctrl+,`);随包 settings.json 仍预置 `theme:"github-dark"`+`appearance` 未写(默认跟随逻辑),首次启动外观即产品预期。check 绿、类型诊断 0、真机截图确认;`settings.renderThemeCard` 契约面随删除作废,门 3 终审时同步 spec
 - 暂停点 | 2026-12-07(T22 技术项冒烟 + UI 回归后):
   1. 已完成并提交:T1~T26;T22 技术项通过、未勾选;门 3 未开
   2. 换机交接文档:`HANDOVER.md`(已按本机实况更正:旧 Electron 版仍在装、备份曾丢失、`dist/` 是旧的)
