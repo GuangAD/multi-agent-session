@@ -1,6 +1,6 @@
 # herdr 迁移 · 换机交接(HANDOVER)
 
-> 2026-12-06 21:35 | 快照:本文件所在提交(查 `git log -- docs/plans/2026-12-03-herdr-migration/HANDOVER.md`);主线功能提交 `a4918a6a` | 状态:**T1~T26 已完成并提交;T22 发行冒烟与门 3 未做**
+> 2026-12-07 | 快照:本文件所在提交(查 `git log -- docs/plans/2026-12-03-herdr-migration/HANDOVER.md`);主线功能提交仍为 `a4918a6a`(T22 只改文档) | 状态:**T1~T26 已完成并提交;T22 技术项已真机通过、7 项鼠标/键盘项待人点;门 3 未开**
 >
 > 用途:这台机器不再继续时,在**另一台从未装过新版的机器**上从零接上。所有事实以本文件 + `plan.md`「开发记录」+ `DECISIONS.md` 为准,不依赖任何会话记忆。
 
@@ -12,10 +12,10 @@
 | 七个 mod + `soloport-tabs`(`home/mods/`) | 完成(T8~T18、T20、T25、T26),`herdr-app check` 全绿 |
 | 随包 home(D19/D20/T23/T24) | 完成:`settings/shared/keys/programs.json` + 9 套主题 + `layouts/soloport.json`,并预置 `layout: "soloport"` |
 | 分发与安装器(T21) | 完成:`scripts/dist.mjs`、`scripts/make-installer.mjs`、`installer/soloport.nsi`、`Soloport.cmd` |
-| **发行冒烟(T22)** | **未做**:干净用户首启、并存隔离、关窗/保活、卸载询问、无 Node 机器 —— 需要真机人工逐条勾 |
+| **发行冒烟(T22)** | **进行中**:技术项 12 条已真机通过(见 `manual-test.md` M1~M12);鼠标/键盘类 7 项(M13~M19)待人点;发现 F1~F7(`manual-test.md` 末节) |
 | **门 3** | **未做**:全量验证 + `manual-test.md` + 整特性终审 + `completion-report.md` |
 
-本机当前**没有安装任何 Soloport**(旧 Electron 版已卸载,测试安装已清),只有 `dist/Soloport/` 与 `dist/Soloport-Setup-0.1.0.exe` 两个**未入库**产物。
+本机当前**装着新版 Soloport**(2026-12-07 静默装到 `%LOCALAPPDATA%\Programs\Soloport`,128 文件,窗口在跑);旧 Electron 版已卸载,旧数据 `%APPDATA%\soloport\store.json`(57KB,7 项目 78 会话)与其备份 `.tmp/t22-backup/` 均保留,新记录在 `%APPDATA%\soloport-cli`。`dist/` 里仍躺着旧 electron-builder 产物(`Soloport-0.1.0-setup.exe` 127MB、`win-unpacked`),新版产出是同目录下的 `dist/Soloport/` + `dist/Soloport-Setup-0.1.0.exe`,两者都在 `.gitignore` 内、未入库。
 
 ## 0.5 怎么把仓库带到新机器
 
@@ -198,18 +198,31 @@ herdr-app.exe shot C:\Temp\shot.png
 
 ### 4.6 安装到同一目录会覆盖旧 Electron 版
 
-- 旧版安装器产出的 `Soloport-0.1.0-setup.exe` 与本项目 Setup 都会装到 `%LOCALAPPDATA%\Programs\Soloport`。本机已卸载旧版并删掉旧安装包;新机器若存在旧版,**先卸载旧版再装新版**,否则两套文件/卸载项互相覆盖。
+- 旧版安装器产出的 `Soloport-0.1.0-setup.exe` 与本项目 Setup 都会装到 `%LOCALAPPDATA%\Programs\Soloport`。**2026-12-07 已在本机执行「先卸旧版、再装新版」**:旧版静默卸载(目录、HKCU 卸载键、桌面/开始菜单快捷方式全部清掉,`%APPDATA%\soloport` 旧数据保留),随后新版静默安装成功。新机器若存在旧版,同样先卸载;卸载前先把 `%APPDATA%\soloport\store.json` 备份一份(旧版卸载器 `deleteAppDataOnUninstall:false`,但别依赖它)。
+
+### 4.7 卸载不先停 core,`bin\` 会残留(T22 实测,未修)
+
+- 症状:静默卸载后安装目录里还剩 `bin\hc.exe`、`bin\conpty\`;`RMDir /r "$INSTDIR"` 被运行中的 core 占住,报 `Device or resource busy`,连 `rm -rf` 都删不掉。
+- 现因:`installer/soloport.nsi` 的 Uninstall 段直接删目录,不先 `hc server stop`;而 herdr-core 的设计就是「窗口关了终端还活着」(ADR-0002),用户卸载时 core 十有八九在跑。
+- 绕过(当前唯一办法):卸载前先 `bin\hc.exe server stop`(`HC_SESSION=soloport`),必要时再 `taskkill` 掉残留 `hc.exe`,然后才跑卸载器。
+- 建议修法:Uninstall 段在 `RMDir /r` 之前加一次 `hc server stop`(`ExecWait`),失败不阻断。
 
 ## 5. 已知未解决 / 待定(门 3 汇总时判)
 
-1. 每次启动右下角弹 herdr 自带的「Updated to 0.1.20 / What changed」(`home/update-notes.json` 的 `presented` 为空)——要不要预置已看过标记;
-2. agent 菜单 popup 高度按缓存行数算(`9*30+70`),缓存未填充时固定满 9 行;
-3. 弹层 `init` 期 `location()` 为空是核心上报时机问题,现在靠重试绕过,根因未查;
-4. `openOverlay` 的 `modal` 拦不住 Esc(提交中的弹层仍可被 Esc 关);
-5. T25/T26 只有自审 + 截图,没有独立 reviewer;门 3 终审要看弹层这块;
-6. `pnpm lint` 本就是红的(旧 `src/` 与出厂风格 `.js`,外加 `scripts/*.mjs` 的 19 条 TS 规则),要不要给 `**/*.mjs` 关规则单开 chore;
-7. macOS 非目标:三灯区域、关闭确认、通知(AppleScript 换行)都没在 mac 上验;
-8. `dist.mjs` / `make-installer.mjs` 的若干细项(异常分支二次 rm、`cli/dist` 是否过期、`VI_VERSION` 预发布版本)——见 `plan.md`「挂起清单补记(T21)」。
+9. **卸载不先停 core → `bin\` 残留**(T22 实测,见 §4.7):建议 T22 子修复,Uninstall 段先 `hc server stop`;
+10. **连续多次卸载后 `%APPDATA%\soloport-cli` 曾整体消失**(T22 实测,待确认):随后干净单次静默卸载两次均保留数据;门 3 需复看 `.nsi` 的 `MessageBox … /SD IDNO` 分支是否在某条路径上落到 `IDYES`;
+11. **agent 菜单 popup 裁切**(与上条 2 同根):按 `9*30+70` 写死高度时,下方「新建空终端 / 在 worktree 中新建… / 新建项目…」落在可视区外,用户看不到入口;
+12. **Changes 未跟踪文件计数 `+0 −0`**(T22 实测,轻微):4 个 `A` 状态文件应为 `+N −0`;
+13. **无 Node 提示被单行省略**(T22 实测):文案截成「…Error: her-」,方向对但信息不全;
+14. **core 重启后 `app` 残留**(T22 实测,与 M5 兜底一致):kept pane 的 `panes()[].app` 仍为原 agent,侧栏显示「运行中 · 状态未上报」而屏幕已回干净 shell;
+15. **旧 hook 残留文件常驻 Changes 列表**:仓库根 `.agents/hooks.json`、`.claude/settings.json`、`.codex/hooks.json`、`.pi/extensions/soloport-state.ts` 是旧 Electron 版 hook 注入产物,未跟踪也未 ignore —— 要么删掉(需授权),要么加进 `.gitignore`。
+16. 每次启动右下角弹 herdr 自带的「Updated to 0.1.20 / What changed」(`home/update-notes.json` 的 `presented` 为空)——要不要预置已看过标记(T22 又实测到一次);
+17. 弹层 `init` 期 `location()` 为空是核心上报时机问题,现在靠重试绕过,根因未查;
+18. `openOverlay` 的 `modal` 拦不住 Esc(提交中的弹层仍可被 Esc 关);
+19. T25/T26 只有自审 + 截图,没有独立 reviewer;门 3 终审要看弹层这块;
+20. `pnpm lint` 本就是红的(旧 `src/` 与出厂风格 `.js`,外加 `scripts/*.mjs` 的 19 条 TS 规则),要不要给 `**/*.mjs` 关规则单开 chore;
+21. macOS 非目标:三灯区域、关闭确认、通知(AppleScript 换行)都没在 mac 上验;
+22. `dist.mjs` / `make-installer.mjs` 的若干细项(异常分支二次 rm、`cli/dist` 是否过期、`VI_VERSION` 预发布版本)——见 `plan.md`「挂起清单补记(T21)」。
 
 ## 6. 提交指针(便于对账)
 

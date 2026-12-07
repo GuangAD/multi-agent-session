@@ -1,6 +1,6 @@
 # herdr 迁移 · 切片
 
-> 2026-12-04 | 状态:执行中(T1~T26 已完成,待 T22 发行冒烟与门 3;换机或恢复先读同目录 `HANDOVER.md`)
+> 2026-12-07 | 状态:执行中(T22 冒烟技术项已通过,7 项鼠标/键盘项待人点;门 3 未开;换机或恢复先读同目录 `HANDOVER.md`)
 
 ## 切片理由
 
@@ -173,6 +173,8 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
       主测层:人工测试
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 4 项
       挡谁:无
+      进度(2026-12-07):技术项 12 条已实机通过(首启、并存隔离、自更新禁用、关窗保活、关标签杀进程树、resize、`Ctrl+N`、Files/Changes、卸载保数据、重装恢复、无 Node 提示、labels 跨重启);`M13~M19` 待用户点鼠标/键盘。清单见 `manual-test.md`,缺陷 F1~F7 同文件末节
+      结论(截至 2026-12-07):T22 **未勾选**——人工 7 项未执行,且发现 3 个缺陷(F1 卸载不停 core 致 `bin\` 残留、F3 agent 菜单 popup 裁切、F4 未跟踪文件计数 `+0 −0`)
 
 - [x] **T23 记录目录与旧版隔离**
       事项:I3
@@ -581,9 +583,22 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
     1. mod 弹层的唯一载体是 `openOverlay`;`window.open_dialog` 永远静默失败,别再写回去(已写进 spec「弹层唯一载体」)
     2. 弹层副本的 `props()` 是唯一状态入口,弹层里做的事不要在 init 期读全局活数据(spaces/panes 可能还没上报),要么重试要么在动作时现读
     3. 真机验收弹层靠「controller 用探针 openOverlay + `herdr-app shot` 截图」这条路,比桩宿主可靠(桩当初伪造了 global window,把这类问题全掩盖了)
-- 暂停点 | 2026-12-06 21:35(T26 提交后):
-  1. 已完成并提交:T1~T26(T22 除外);每块结论见上方开发记录,`git log --oneline` 可对账
-  2. 换机交接文档:`docs/plans/2026-12-03-herdr-migration/HANDOVER.md`(新机器从零构建、安装、自检、T22 清单、踩过的坑、恢复口令),恢复时**先读它**
-  3. 下一步:T22 发行冒烟(真机人工 5 项)→ 门 3(全量验证 + `manual-test.md` + 整特性终审 + `completion-report.md`)
-  4. 本机已卸载全部 Soloport 安装并删掉旧 electron-builder 产物;只剩未入库的 `dist/Soloport/` 与 `dist/Soloport-Setup-0.1.0.exe`(换机需重建或手动拷)
-  5. 已真机验证(截图)与未验证的分界见 HANDOVER §3/§5;未验证项不得当作通过
+- T22 发行冒烟 | 进行中(技术项通过,人工 7 项待人点)
+  - 环境:本机 Windows 11 x64;herdr-app 0.1.20 + herdr-core 0.1.23;Node v24.14.0;`%LOCALAPPDATA%\Programs\Soloport`;用户本机**装着旧 Electron 版**(与交接文档「已卸载」不符)
+  - 用户裁决(2026-12-07):先卸载旧 Electron 版、新版装默认目录;`%APPDATA%\soloport\store.json` 先备份(已备份到 `.tmp/t22-backup/`,57KB)
+  - 重建:`corepack pnpm -C cli install --ignore-scripts` → `pnpm -C cli build` → `pnpm dist`(127 文件、`settings.json` core 为组装目录绝对路径)→ `pnpm make-installer`(28.2MB)
+  - 卸载旧版:`Uninstall Soloport.exe /currentuser /S` → 目录清空、HKCU 键与快捷方式删除、旧数据 `%APPDATA%\soloport` 保留
+  - 测试层:无自动化基座(契约如此);证据 = 12 张真机截图 + `hc`/CLI/注册表命令输出,逐条回填 `manual-test.md`
+  - 通过:首启布局(标题 Soloport、项目区、`errors:[]`、`frame.welcomed:finished` 不挡)、与已有 Herdr 并存(core id/pid/holders 全不同、`hc ls` 各见 t1 / t7)、自更新禁用(`HERDR_RELEASES_URL=/` → `URL rejected`)、关窗保活 + 重开恢复、关标签杀进程树(`ping.exe` 消失)、resize(77×36 → 157×49)、`Ctrl+N`(`overlays:["projects"]`)、Files/Changes 面板、静默卸载保数据、重装恢复项目、无 Node 提示、**labels 跨重启保留(调研 V2 结案)**
+  - 缺陷:F1 卸载不停 core → `bin\hc.exe`/`bin\conpty\` 残留(需先 `hc server stop`);F2 连续多次卸载后 `%APPDATA%\soloport-cli` 曾整体消失、干净单次两次复验均保留(待确认,门 3 复看 `.nsi` 的 `/SD IDNO` 分支);F3 agent 菜单 popup 按 `9*30+70` 写死高度、下方「新建空终端 / worktree / 新建项目」被裁;F4 Changes 未跟踪文件计数显示 `+0 −0`
+  - 观察:F5 无 Node 提示被单行省略;F6 core 重启后 kept pane 的 `app` 仍为原 agent(侧栏「运行中 · 状态未上报」而屏幕已回 shell,与 M5 兜底一致);F7 仓库根 4 个旧 hook 残留文件常驻 Changes 列表
+  - 结论:
+    1. 发行包的技术链路(隔离 / 保活 / 进程树 / resize / 布局 / 记录隔离 / 更新禁用)在真机全部成立,`manual-test.md` 的 12 条可勾
+    2. T22 不能勾:鼠标/键盘类 7 项(M13~M19)必须用户点;F1 建议作为 T22 子修复(卸载段先 `hc server stop`)
+    3. `herdr-app do <命令>` 可路由 `<mod>.<command>`,`openOverlay` 的 `overlays` 会在 `status` 里现身——这是本机唯一可自动化的弹层/命令验证路径;鼠标点击不可自动化
+- 暂停点 | 2026-12-07(T22 技术项冒烟后):
+  1. 已完成并提交:T1~T26;T22 技术项通过、未勾选;门 3 未开
+  2. 换机交接文档:`HANDOVER.md`(已按本机实况更正:旧 Electron 版仍在装、备份曾丢失、`dist/` 是旧的)
+  3. 下一步:用户点 `manual-test.md` 的 M13~M19 → 修 F1(可选 F3/F4)→ 勾 T22 → 门 3(全量验证 + 整特性终审 + `completion-report.md`)
+  4. 本机现状:新版已装到 `%LOCALAPPDATA%\Programs\Soloport`(128 文件)、窗口在运行、`%APPDATA%\soloport-cli` 有 1 项目 1 会话;旧 Electron 版已卸载,旧数据 `%APPDATA%\soloport` 与其备份 `.tmp/t22-backup/` 均保留
+  5. 未提交:本轮只改文档(`manual-test.md` 新增,`plan.md` / `HANDOVER.md` 更新)
