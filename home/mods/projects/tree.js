@@ -62,11 +62,9 @@ export function renderTree(cx, data, opts) {
   const rail = outer.rail === true;
   if (projects.length === 0) {
     if (rail) return v_flex().size_full();
-    return v_flex().size_full().px(8).pt(12).gap(8)
-      .child(div().text_size(11.5).text_color(t.dim)
-        .child("还没有项目。点「+」添加一个项目目录,或在项目目录的终端里跑起 agent 自动登记到这里。"))
-      // 空库首启也要有设置入口(I3.1 的验收场景就是干净首启):齿轮与「+ 添加项目」同一排
-      .child(h_flex().gap(6).items_center()
+    // 空态(2026-12-07 用户裁决):去掉说明文字,「+ 添加项目」与齿轮一行两端对齐。
+    return v_flex().size_full().px(8).pt(12)
+      .child(h_flex().justify_between().items_center()
         .child(addProjectButton(t, "+ 添加项目"))
         .child(settingsButton(t)));
   }

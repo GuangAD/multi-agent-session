@@ -459,6 +459,8 @@ async function runConfirmedAction(action, args) {
 
 /**
  * 确认:先起任务(owner: null,任务不属于即将关掉的弹层),再关本层。
+/**
+ * 确认:起任务(owner:null)执行 action,完成后再关本层。
  * @param {any} state
  * @param {import("gpui-kit").Context} cx 事件处理器的 Context(只在本函数内用)
  */
@@ -467,14 +469,18 @@ function confirmAndRun(state, cx) {
   const action = state.action;
   const args = state.args;
   state.closed = true;
+  // 任务(owner:null)执行完 action 后再关本层。
+  // Why closeOverlay 不放在点击处(T22 真机定位,2026-12-07):确认即关会把任务里发起的
+  // exec 回执一起带走 —— callCli 永不返回(「移除项目确认后无变化」)且成败 toast 全部被吞。
+  // 与 new-session.js 的 startEmptyFromMenu 同款修法;弹层多停留一段 CLI 执行时间(约 1~3 秒)。
   cx.spawn(async () => {
     try {
       await runConfirmedAction(action, args);
     } catch (error) {
       toastError("项目管理命令失败", error);
     }
+    if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
   }, { owner: null });
-  if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
 }
 
 /**
