@@ -15,6 +15,7 @@ const cliSourceDir = join(repoRoot, 'cli')
 const cliBuiltFile = join(cliSourceDir, 'dist', 'main.js')
 const homeSourceDir = join(repoRoot, 'home')
 const launcherSource = join(repoRoot, 'Soloport.cmd')
+const iconSource = join(repoRoot, 'resources', 'icon.ico')
 
 // 只排除开发件:herdr-app check 再生的大声明文件与 jsconfig 不进安装包。
 const HOME_EXCLUDED_FILES = new Set(['gpui-kit.d.ts', 'jsconfig.json'])
@@ -64,6 +65,8 @@ function checkHome() {
   }
   if (!existsSync(homeSourceDir)) problems.push(`缺少 home 目录:${homeSourceDir}`)
   if (!existsSync(launcherSource)) problems.push(`缺少启动器:${launcherSource}`)
+  // 图标随包(T22):快捷方式与「应用和功能」的图标来源;缺了安装器仍能装,但显示 herdr 图标
+  if (!existsSync(iconSource)) problems.push(`缺少图标:${iconSource}`)
   return problems
 }
 
@@ -107,6 +110,7 @@ async function writeSettingsCore() {
 // 启动器以仓库根的 Soloport.cmd 为唯一来源(两处内容一样:都用 %~dp0),分发时拷一份。
 async function copyLauncher() {
   await cp(launcherSource, join(productDir, 'Soloport.cmd'))
+  await cp(iconSource, join(productDir, 'icon.ico'))
 }
 
 async function copyHome() {

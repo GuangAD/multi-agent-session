@@ -123,14 +123,14 @@ Section "Soloport" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   ; 快捷方式指向 Soloport.cmd:由它注入 HERDR_APP_HOME / HC_SESSION / HERDR_RELEASES_URL 与 PATH。
-  CreateShortCut "$SMPROGRAMS\Soloport.lnk" "$INSTDIR\Soloport.cmd"
-  CreateShortCut "$DESKTOP\Soloport.lnk" "$INSTDIR\Soloport.cmd"
+  CreateShortCut "$SMPROGRAMS\Soloport.lnk" "$INSTDIR\Soloport.cmd" "" "$INSTDIR\icon.ico"
+  CreateShortCut "$DESKTOP\Soloport.lnk" "$INSTDIR\Soloport.cmd" "" "$INSTDIR\icon.ico"
 
   ; 「应用和功能」的卸载项(用户级,不写任何环境变量)。
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Soloport"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Soloport"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\bin\herdr-app.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
