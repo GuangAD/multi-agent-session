@@ -27,7 +27,7 @@ export function renderRailSessionRow(cx, row, opts, t) {
     .tooltip(stale ? `${title} · 状态未上报` : title)
     .child(agentIcon(safe, 16, t))
     .when(safe.status !== null && safe.status !== undefined, (el) => el.child(
-      statusDot(t, safe.status, 7).absolute().right(2).bottom(2)
+      statusDot(t, safe.status, 6).absolute().right(2).bottom(2)
     ));
 }
 
@@ -56,7 +56,7 @@ export function renderRailProject(cx, p, rows, opts) {
       .tooltip(`${String(safe.name ?? "")}(${safe.count ?? 0})`)
       .child(letterAvatar(String(safe.name ?? ""), safe.color, t, AVATAR_PX))
       .when(safe.status !== null && safe.status !== undefined, (el) => el.child(
-        statusDot(t, safe.status, 7).absolute().right(1).bottom(1)
+        statusDot(t, safe.status, 6).absolute().right(1).bottom(1)
       )));
   if (!collapsed) {
     for (const row of list) {

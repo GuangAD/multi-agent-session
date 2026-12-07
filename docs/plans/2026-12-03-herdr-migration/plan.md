@@ -602,9 +602,10 @@ I3 先配置与布局(T19、T20),再打包与分发(T21),最后冒烟(T22)。布
        - F1 的停 core 已实测(`{"stopped":true}`);按 `$INSTDIR` 强清进程在沙箱里恒为空转——受限令牌下 `Get-Process` 的 `Path` 全为空(对照:同一句命令在普通 bash 里能列出路径,在 nsExec 子进程里为空),故留 M20 在真机卸载器复验
        - F3 原诊断错误:菜单里根本没有那三项(不是被裁),「新建空终端」全产品无入口才是真缺口;修法是让 `openNewSession` 接受 `agent` 缺省 + 菜单补一行
        - F4 靠读文本数行补 `+N`(上限 20 文件 / 400KB),截图复验 4 个未跟踪文件 `+30 +81 +48 +34`
-- 暂停点 | 2026-12-07(T22 技术项冒烟后):
+- 变更登记 | 2026-12-07 用户要求按 `.tmp/herdr-probe/` 三份 D4 设计稿回归 UI:改 `home/mods/projects/{rows,icons,rail}.js` 的会话行数值(行高 36→40、标题 13px/600→12.5px 常规、分支 11→9.5、状态点 7+1px→6+1.5px、定位 →right/bottom -2、working 提亮 `theme().foreground`→`#cfd2d6`),同步改 `tasks/T9.md` 完成标准 5 消除契约矛盾(原写 foreground,与 D4 决议及设计稿不符)。设计稿是 12-04 的产物,这次是实现向设计稿回归,非新需求;未动已验收的项目行 32/13px600/18px/6px 与 rail 阈值 160
+- 暂停点 | 2026-12-07(T22 技术项冒烟 + UI 回归后):
   1. 已完成并提交:T1~T26;T22 技术项通过、未勾选;门 3 未开
   2. 换机交接文档:`HANDOVER.md`(已按本机实况更正:旧 Electron 版仍在装、备份曾丢失、`dist/` 是旧的)
-  3. 下一步:用户点 `manual-test.md` 的 M13~M19 → 修 F1(可选 F3/F4)→ 勾 T22 → 门 3(全量验证 + 整特性终审 + `completion-report.md`)
+  3. 下一步:用户点 `manual-test.md` 的 M13~M20 → 勾 T22 → 门 3(全量验证 + 整特性终审 + `completion-report.md`)
   4. 本机现状:新版已装到 `%LOCALAPPDATA%\Programs\Soloport`(128 文件)、窗口在运行、`%APPDATA%\soloport-cli` 有 1 项目 1 会话;旧 Electron 版已卸载,旧数据 `%APPDATA%\soloport` 与其备份 `.tmp/t22-backup/` 均保留
-  5. 未提交:本轮只改文档(`manual-test.md` 新增,`plan.md` / `HANDOVER.md` 更新)
+  5. UI 回归三个 mod check 全绿、`projects` tsc 无新增诊断;待重新 `pnpm dist` + `make-installer` + 重装截图确认

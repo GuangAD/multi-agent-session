@@ -48,6 +48,6 @@ export function agentIcon(row, size, t) {
  */
 export function statusDot(t, status, size) {
   return div().size(size).rounded_full().flex_none()
-    .border(1).border_color(t.chrome)
+    .border(1.5).border_color(t.chrome)
     .bg(t[status] ?? t.unknown);
 }

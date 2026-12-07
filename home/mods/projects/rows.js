@@ -21,9 +21,13 @@ export const NAME_WEIGHT = 600;        // 项目名与会话标题字重
 export const PROJECT_GAP = 6;          // 项目之间
 export const COLLAPSED_H = 28;         // 项目区收起后的标题行
 export const STALE_REPORT_MS = 10_000; // 起会话后多久仍无状态上报就提示「状态未上报」
-// 会话行两行文字(13px 标题 + 11px 分支)的最小容纳高度;契约只钉项目行(ROW_H/COLLAPSED_H),
-// 会话行按内容自取,D4「图标垂直居中于两行文字」。
-export const SESSION_ROW_H = 36;
+// 会话行两行文字(12.5px 标题 + 9.5px 分支)的容纳高度;契约只钉项目行(ROW_H/COLLAPSED_H),
+// 会话行按内容自取,D4「图标垂直居中于两行文字」。40px = 设计稿 layout-mockup.html .srow 高度。
+export const SESSION_ROW_H = 40;
+/** 会话标题 / 分支字号与 working 提亮色:取自 D4 设计稿(3 个 html 的 .stitle/.sbranchline/.srow.working)。 */
+export const SESSION_TITLE_SIZE = 12.5;
+export const SESSION_BRANCH_SIZE = 9.5;
+export const WORKING_TITLE_COLOR = "#cfd2d6";
 export const MORE_LIMIT = 8;           // 每项目默认显示的会话条数,超出「显示更多(N)」
 
 // —— 共享键(spec.md「共享键」;键名字面即契约)——
@@ -206,7 +210,7 @@ export function renderSessionRow(cx, row, opts, t) {
   const title = String(safe.title ?? "");
   const branch = typeof safe.branch === "string" ? safe.branch : "";
   const tail = `${safe.worktree === true ? "⑂" : ""}${branch}`;
-  const titleColor = exited ? t.dim : safe.status === "working" ? t.foreground : t.muted;
+  const titleColor = exited ? t.dim : safe.status === "working" ? WORKING_TITLE_COLOR : t.muted;
   return h_flex().id(`session-${safe.id}`)
     .h(SESSION_ROW_H).pl(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(t.hover))
@@ -227,16 +231,16 @@ export function renderSessionRow(cx, row, opts, t) {
       .child(div().relative().flex_none()
         .child(agentIcon(safe, 16, t))
         .when(safe.status !== null && safe.status !== undefined, (el) => el.child(
-          statusDot(t, safe.status, 7).absolute().right(-3).bottom(-1)
+          statusDot(t, safe.status, 6).absolute().right(-2).bottom(-2)
         ))))
     .child(v_flex().flex_1().min_w(0)
       .child(div().min_w(0).truncate()
-        .text_size(NAME_SIZE).font_weight(NAME_WEIGHT)
+        .text_size(SESSION_TITLE_SIZE)
         .text_color(titleColor)
         .child(title))
       .when(tail !== "" || stale, (el) => el.child(h_flex().min_w(0).gap(6).items_center()
         .when(tail !== "", (el2) => el2.child(div().min_w(0).truncate()
-          .text_size(11).text_color(t.dim)
+          .text_size(SESSION_BRANCH_SIZE).text_color(t.dim)
           .child(tail)))
         .when(stale, (el2) => el2.child(div().flex_none().text_size(10.5)
           .text_color(t.blocked)
