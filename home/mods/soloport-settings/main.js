@@ -48,7 +48,7 @@ function closeSelf() {
  */
 export function openSettings() {
   if (checking()) return;
-  openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 360 });
+  openOverlay({ mod: "soloport-settings", kind: "dialog", width: 520, height: 240 });
 }
 
 

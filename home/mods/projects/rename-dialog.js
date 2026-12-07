@@ -3,7 +3,7 @@
 // 而命令通道只回命令名、不回 args(herdr.d.ts)—— 文本永远到不了动作侧,重命名会恒走
 // 「名称不能为空」。故改自绘:提交发生在弹层自己的任务里,直接 callCli 写记录。
 //
-// T25 载体:openOverlay({ mod: "projects", kind: "dialog", width: 420, height: 240,
+// T25 载体:openOverlay({ mod: "projects", kind: "dialog", width: 420, height: 180,
 //   props: { dialog: "rename", kind: "project" | "session", id, value } }),
 // 视图状态由 main.js 的 init 经 createRenameDialog() 建在 overlay 实例上(输入框与焦点句柄都在
 // init 里建,不在 render 里),render 经 props().dialog 分派到 renderRenameDialog()。
@@ -18,7 +18,7 @@ import { callCli, cliErrorText } from "./cli.js";
 
 /** 弹层尺寸(设计值):单输入 + 取消/保存两按钮,240px 够错误行长出时也不裁。 */
 const DIALOG_WIDTH = 420;
-const DIALOG_HEIGHT = 240;
+const DIALOG_HEIGHT = 180;
 
 /** 主题 token 在 herdr 侧是 Record<string, string>,gpui 侧 bg/border 要 Color(`#${string}`):
  *  在这里一次断言收口,新文件不新增类型面诊断(既有文件各自的同类噪声不动)。 */

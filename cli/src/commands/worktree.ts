@@ -101,6 +101,17 @@ defineCommand({
 
 defineCommand({
   group: 'worktree',
+  action: 'branches',
+  about: '列项目仓库的本地分支,当前分支在前(建 worktree 会话的起点分支下拉)',
+  run: async (args) => {
+    const values = parseCommandArgs(args, ['project'])
+    const project = requireFlag(values, 'project')
+    return { branches: (await service.branches({ projectPath: projectPathOf(project) })).branches }
+  }
+})
+
+defineCommand({
+  group: 'worktree',
   action: 'is-root',
   about: '项目目录是否就是仓库根(建 worktree 入口的判据)(--project 项目id)',
   run: async (args) => {

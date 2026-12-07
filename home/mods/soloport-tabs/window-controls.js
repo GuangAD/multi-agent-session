@@ -52,7 +52,8 @@ export async function requestClose() {
   }
 
   openOverlay({
-    mod: "confirm",
+    // 中文克隆(出厂 confirm 按钮是英文 Cancel/Confirm)
+    mod: "soloport-confirm",
     kind: "dialog",
     width: 460,
     height: 190,

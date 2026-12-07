@@ -43,7 +43,7 @@ export const CONFIRM_CREATE_WORKTREE_DETAIL = "将在该项目的 .worktree 下�
 
 /** 确认框尺寸(设计值):标题 + 一段说明(最多两三行)+ 取消/确认两按钮。 */
 const DIALOG_WIDTH = 460;
-const DIALOG_HEIGHT = 200;
+const DIALOG_HEIGHT = 190;
 
 /** 正在导入历史会话的项目集合:模块代码被所有副本共享,菜单据此显示「导入中…」并禁用重复点击。 */
 const importing = new Set();

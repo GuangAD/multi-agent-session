@@ -159,6 +159,8 @@ export interface WorktreeService {
   }): Promise<WorktreeRemoveResult>
   list(p: { projectPath: string }): Promise<WorktreeListItem[]>
   isRepoRoot(p: { projectPath: string }): Promise<boolean>
+  /** 本地分支全列表,当前 HEAD 在前(建 worktree 会话的起点分支下拉,T22 2026-12-07)。 */
+  branches(p: { projectPath: string }): Promise<{ branches: string[] }>
 }
 
 // worktree 的全部动作,git 命令经注入执行器;抛带 code 的错误(见各动作内注释),调用方翻成封套
@@ -356,6 +358,17 @@ export function createWorktreeService(runner: GitRunner): WorktreeService {
       } catch {
         return false
       }
+    },
+    // 建工作副本的起点分支候选(2026-12-07 用户裁决:下拉选,不再手填):本地分支全列表,
+    // 当前分支(HEAD)排最前 —— 与旧「默认当前分支名」行为一致。git 失败抛 WORKTREE_GIT,调用方给中文。
+    async branches(p) {
+      const [current, list] = await Promise.all([
+        callGit(runner, p.projectPath, ['rev-parse', '--abbrev-ref', 'HEAD']),
+        callGit(runner, p.projectPath, ['branch', '--format=%(refname:short)'])
+      ])
+      const head = current.stdout.trim()
+      const names = list.stdout.split('\n').map((b) => b.trim()).filter(Boolean)
+      return { branches: head === '' ? names : [head, ...names.filter((b) => b !== head)] }
     }
   }
 }
