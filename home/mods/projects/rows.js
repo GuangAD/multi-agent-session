@@ -244,8 +244,12 @@ export function renderSessionRow(cx, row, opts, t) {
   const title = String(safe.title ?? "");
   const branch = typeof safe.branch === "string" ? safe.branch : "";
   const tail = `${safe.worktree === true ? "⑂" : ""}${branch}`;
-  const titleColor = focused ? t.foreground
-    : exited ? t.dim : safe.status === "working" ? WORKING_TITLE_COLOR : t.muted;
+  // 标题色阶(2026-12-07 用户裁决:普通会话标题提亮):聚焦/working 用 foreground,
+  // 普通会话不再用 muted(主题下常是 #7d8590 灰,偏暗),退一档用 dim 与 foreground 之间
+  // 没有现成 token,直接取 foreground —— 侧栏文字本就该跟终端正文同级亮度;已退出仍 dim。
+  const titleColor = focused || safe.status === "working"
+    ? t.foreground
+    : exited ? t.dim : t.foreground;
   return h_flex().id(`session-${safe.id}`)
     .h(SESSION_ROW_H).pl(26).pr(8).gap(8).items_center().rounded(6).cursor_pointer()
     .when(focused, (el) => el.bg(t.selected))
