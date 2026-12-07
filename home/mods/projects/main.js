@@ -22,7 +22,7 @@ import { checking, focused, layout, panes, props, shared, spaces, terminals, the
 import { callCli, cliErrorText } from "./cli.js";
 import { view } from "./model.js";
 import { isRail } from "./layout.js";
-import { staleSessionIds } from "./rows.js";
+import { staleSessionIds, startSpinnerLoop } from "./rows.js";
 import { renderTree } from "./tree.js";
 import { backfillExternal, takeBackfillJobs } from "./backfill.js";
 import { createAgentMenu, openAgentMenu, renderAgentMenu } from "./new-session.js";
@@ -180,6 +180,8 @@ export default class ProjectsSidebar extends View {
     this.newSessionAt = validNewSessionSignal(shared(NEW_SESSION_KEY))?.at ?? null;
     if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
     cx.timer.every(SAMPLE_MS, (cx) => this.pump(cx));
+    // working spinner 帧循环(T22):80ms 一帧,有 working 会话才推帧;只布局副本起,弹层副本共享帧。
+    startSpinnerLoop(cx, this);
   }
 
   async pump(cx) {

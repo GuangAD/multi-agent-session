@@ -29,6 +29,38 @@ export const SESSION_TITLE_SIZE = 12.5;
 export const SESSION_BRANCH_SIZE = 9.5;
 export const WORKING_TITLE_COLOR = "#cfd2d6";
 export const MORE_LIMIT = 8;           // 每项目默认显示的会话条数,超出「显示更多(N)」
+// working spinner(T22 用户要求恢复 D4 设计稿的 braille 帧):10 帧 / 80ms,与旧 Electron SessionRow 同形。
+export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+export const SPINNER_FRAME_MS = 80;
+/** 当前帧与循环守卫:模块级 —— 所有 projects 副本共享同一帧;只有布局副本起循环。 */
+let spinnerFrame = 0;
+let spinnerLoopStarted = false;
+
+/**
+ * 怎么用:仅布局副本的 init 调一次(cx.timer 必须在 init 注册);弹层副本不调。
+ * 出错时:不抛;rows 形状不对按「无 working」处理。
+ * @param {import("gpui-kit").Context} cx 布局副本 init 的 Context
+ * @param {{rows?: {sessions?: Map<string, object[]>} | null}} view 布局副本视图(闭包读它的 rows)
+ */
+export function startSpinnerLoop(cx, view) {
+  if (spinnerLoopStarted) return;
+  spinnerLoopStarted = true;
+  cx.timer.every(SPINNER_FRAME_MS, (acx) => {
+    const rows = view && view.rows ? view.rows : null;
+    let working = false;
+    if (rows && rows.sessions instanceof Map) {
+      for (const list of rows.sessions.values()) {
+        if (Array.isArray(list) && list.some((row) => row && row.status === "working")) {
+          working = true;
+          break;
+        }
+      }
+    }
+    if (!working) return;
+    spinnerFrame += 1;
+    acx.notify();
+  });
+}
 
 // —— 共享键(spec.md「共享键」;键名字面即契约)——
 export const COLLAPSED_KEY = "projects.collapsed";
@@ -237,6 +269,11 @@ export function renderSessionRow(cx, row, opts, t) {
         .when(safe.status !== null && safe.status !== undefined, (el) => el.child(
           statusDot(t, safe.status, 6).absolute().right(-2).bottom(-2)
         ))))
+    .when(safe.status === "working", (el) => el.child(
+      // working spinner(2026-12-07 用户要求恢复):braille 点阵逐帧(D4 设计稿的 .spin;帧循环
+      // 由 startSpinnerLoop 驱动,布局副本 init 启动,有 working 会话才推帧)。
+      div().w(17).flex_none().text_size(13).text_color(t.working)
+        .child(SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length])))
     .child(v_flex().flex_1().min_w(0)
       .child(div().min_w(0).truncate()
         .text_size(SESSION_TITLE_SIZE)
