@@ -69,11 +69,16 @@ function orderedAgents(agents) {
 
 /**
  * 弹层高度(px):可见行数 × 30 + 70。
+/** 分隔行占高(1px 线 + 上下 4px 外边距 + 容器 gap):给「新建空终端」那一条算高度用。 */
+const MENU_SEPARATOR_H = 10;
+
+/**
+ * 弹层高度(px):可见行数 × 30 + 70,再加「新建空终端」一行与它上面的分隔线。
  * 缓存为空(本进程还没检测过 agent)时按满 AGENT_LIMIT 行算 —— 否则检测结果晚到会被裁掉。
  */
 function menuHeight(agents) {
   const rows = agents.length === 0 ? AGENT_LIMIT : Math.min(agents.length, AGENT_LIMIT);
-  return rows * MENU_ROW_H + MENU_CHROME_H;
+  return rows * MENU_ROW_H + MENU_CHROME_H + MENU_ROW_H + MENU_SEPARATOR_H;
 }
 
 /** 按 code 出中文提示;本文件自己的 code(非 CLI 错误码)直接用消息本身。 */
@@ -127,7 +132,8 @@ async function registerShellSession(projectId, terminal) {
  */
 export async function openNewSession(p, cx) {
   const agent = p && p.agent;
-  if (!agent || !Array.isArray(agent.run) || agent.run.length === 0) return;
+  // agent 缺省 = 「新建空终端」(T22 F3):argv 不传,herdr 就起干净 shell;记录照 J-014 建 shell 记录。
+  const argv = agent && Array.isArray(agent.run) && agent.run.length > 0 ? agent.run : null;
   let project;
   try {
     project = await loadProject(p.projectId);
@@ -146,7 +152,9 @@ export async function openNewSession(p, cx) {
       cx
     );
     const tabName = uniqueName("tab");
-    run("tab.new", { name: tabName, space: spaceId, folder: path, argv: agent.run });
+    run("tab.new", argv === null
+      ? { name: tabName, space: spaceId, folder: path }
+      : { name: tabName, space: spaceId, folder: path, argv });
     const tab = await awaitTab(cx, spaceId, tabName);
     if (tab === null) {
       notify({
@@ -231,6 +239,21 @@ function startFromMenu(state, agent, cx) {
   closeSelf(state);
 }
 
+/**
+ * 用途:菜单里的「新建空终端」(T22 F3;D6 的一层菜单本该有这一项)。
+ * 怎么用:与 startFromMenu 同一条任务路径,只是不传 agent —— openNewSession 于是不给 argv。
+ * 出错时:不抛;openNewSession 自己 notify。
+ * @param {any} state 本层弹层的状态(createAgentMenu 建)
+ * @param {import("gpui-kit").Context} cx 点击给的 Context,只在本函数内用
+ */
+function startEmptyFromMenu(state, cx) {
+  const request = { projectId: state.projectId, path: state.path, agent: null };
+  cx.spawn(async (acx) => {
+    await openNewSession(request, acx);
+  }, { owner: null });
+  closeSelf(state);
+}
+
 /** 数字键 1–9:序号即 orderedAgents 里的位置(与行尾提示一致)。
  *  @param {import("gpui-kit").Context} cx
  */
@@ -264,6 +287,13 @@ export function renderAgentMenu(state) {
       .child(div().px(9).py(5).text_color(t.dim).child("没有可启动的 agent")))
     .when(state.failed, (el) => el
       .child(div().px(9).py(5).text_color(t.dim).child("无法检测已安装 agent")))
+    .child(div().h(1).mx(4).my(4).bg(t.border))
+    .child(h_flex().id("new-empty").h(MENU_ROW_H).px(9).gap(9).rounded(7).items_center().flex_none()
+      .text_color(t.foreground)
+      .hover((style) => style.bg(t.selected))
+      .on_click((_event, cx) => startEmptyFromMenu(state, cx))
+      .child(div().w(14).flex_none().text_color(t.dim).child("›_"))
+      .child(div().flex_1().min_w(0).truncate().child("新建空终端")))
     .child(div().h(1).mx(4).my(4).bg(t.border))
     .child(div().px(9).pb(2).text_size(11).text_color(t.dim).child("按 1–9 直接选中,Esc 关闭"));
 }
