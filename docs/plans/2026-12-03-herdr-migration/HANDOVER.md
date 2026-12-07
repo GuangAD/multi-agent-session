@@ -205,6 +205,7 @@ herdr-app.exe shot C:\Temp\shot.png
 - 症状一:卸载后安装目录里还剩 `bin\hc.exe`、`bin\conpty\`;`RMDir /r "$INSTDIR"` 被运行中的 core 占住,连 `rm -rf` 都删不掉。
 - 症状二(更严重):**静默卸载把 `%APPDATA%\soloport-cli` 删了**,而设计是默认「否」保留记录。
 - 现因一:`installer/soloport.nsi` 的 Uninstall 段直接删目录,不先停 core;herdr-core 的设计就是「窗口关了终端还活着」(ADR-0002),用户卸载时 core 十有八九在跑。
+- 实证(窗口日志):窗口开着时停 core 会立刻被重连——`lost the core; reconnecting` → `reconnected to the core`,所以只停 core 不足以释放 `bin\`,必须再按 `$INSTDIR` 强清。
 - 现因二:静默卸载里 `MessageBox … /SD IDNO` 的默认真没生效——用带日志的构建证明它走到了 `branch=remove`。
 - 修法:Uninstall 段先 `nsExec` 跑 `cmd /c set HC_SESSION=soloport&& "…\bin\hc.exe" server stop`,再按 `$INSTDIR` 路径强清残留进程(只杀自己目录下的,用户自装 Herdr 也叫同名 exe),删目录后若 `bin\` 仍在则弹中文提示;删数据前显式 `IfSilent SoloportKeepData`。
 - 未验完的一步:「按 `$INSTDIR` 强清进程」在沙箱里恒为空转(受限令牌下 `Get-Process` 的 `Path` 全为空),依赖真机卸载器复验 → `manual-test.md` 的 M20。
