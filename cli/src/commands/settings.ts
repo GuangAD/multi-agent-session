@@ -16,7 +16,7 @@ defineCommand({
 defineCommand({
   group: 'settings',
   action: 'set',
-  about: '写一项设置(键:defaultAgentId / closePromptDismissed / uiFontSize)',
+  about: '写一项设置(键:defaultAgentId / closePromptDismissed)',
   run: async (args) => {
     const values = parseCommandArgs(args, ['key', 'value'])
     const key = requireFlag(values, 'key')
@@ -41,19 +41,8 @@ defineCommand({
           }
           store.settings.closePromptDismissed = value === 'true'
           break
-        case 'uiFontSize':
-          // 界面字号(px):T22 2026-12-07 用户要求可配;写入后由设置弹窗转写 herdr 的
-          // settings.json(ui_font_size),重启应用生效。10..24 是可读范围的工程约定。
-          {
-            const size = Number(value)
-            if (!Number.isFinite(size) || size < 10 || size > 24) {
-              throw usageError('uiFontSize 只接受 10..24 的数字')
-            }
-            store.settings.uiFontSize = size
-          }
-          break
         default:
-          throw usageError(`未知设置项:${key}(可用:defaultAgentId / closePromptDismissed / uiFontSize)`)
+          throw usageError(`未知设置项:${key}(可用:defaultAgentId / closePromptDismissed)`)
       }
       return store.settings
     })

@@ -20,5 +20,5 @@
   "core": "${HC}",
   "theme_light": "github-dark-hc",
   "theme_dark": "github-dark-hc",
-  "ui_font_size": 14
+  "ui_font_size": 16
 }

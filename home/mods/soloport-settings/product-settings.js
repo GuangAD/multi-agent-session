@@ -1,11 +1,11 @@
-// 产品设置(T16 决策 4 + 2026-12-07 用户裁决):默认 agent、「关闭窗口时不再提示」、「界面字号」。
+// 产品设置(T16 决策 4):默认 agent 选择 + 「关闭窗口时不再提示」开关。
 //
-// 契约:ProductSettings 形状 { defaultAgentId?, closePromptDismissed?, uiFontSize? }(2026-12-07 扩)。
-// 不变量「开关类改动立即写」—— 三个控件都是点选/± 即写。
-// 唯一真值是 CLI store:读走 settings get,写走 settings set --key --value(键集三键)。
-// 「界面字号」特殊:CLI 写完后还要转写 herdr settings.json 的 ui_font_size(herdr 无此字段的
-// 命令面,文件写入是唯一通道),重启应用生效;写 CLI 成功但转写失败时 toast 警告,store 仍是真值。
-// 不写 localStorage、不自己存第二份 JSON;写失败回滚界面值 + toast 中文错误。
+// 契约:ProductSettings 形状逐字按「数据结构」节 { defaultAgentId?, closePromptDismissed? },
+// 不自造字段;不变量「开关类改动立即写」—— 本文件两个控件都是开关/选择类,点选即写。
+// 唯一真值是 CLI store:读走 settings get,写走 settings set --key --value(T2 的键集就这两键)。
+// 不写 localStorage、不自己存 JSON(brief 第 5 节第 68 条),不在 mod 里留第二份设置。
+// 写失败回滚界面值 + toast 中文错误(契约「失败与退出」);读失败给默认值 + 弹窗内一行错误,
+// 不阻塞主题区。已知 agent 列表取 knownAgents(),失败回退 shared("projects.agents") 缓存。
 //
 // mod 纪律:无 npm、不持有 cx(cx 只在单个处理器/spawn 体内用)、不用 setTimeout、
 // 无顶层 await、run() 恒返回 null、不引第三方。
@@ -13,11 +13,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { knownAgents, notify, shared, theme } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
-import { patchHerdrSettings } from "./herdr-settings.js";
 
 /**
  * 产品设置(spec 数据结构 ProductSettings,形状不得改)。
- * @typedef {{ defaultAgentId?: string, closePromptDismissed?: boolean, uiFontSize?: number }} ProductSettings
+ * @typedef {{ defaultAgentId?: string, closePromptDismissed?: boolean }} ProductSettings
  */
 
 /** 下拉里的一项:够渲染名字与灰显未安装,不复制 agent 的图标/启动参数。 */
@@ -30,10 +29,6 @@ export const NO_DEFAULT_AGENT = "";
 
 const KEY_DEFAULT_AGENT = "defaultAgentId";
 const KEY_CLOSE_PROMPT = "closePromptDismissed";
-/** 界面字号(px,10..24):写 CLI store 后转写 herdr settings.json 的 ui_font_size,重启生效。 */
-const KEY_UI_FONT_SIZE = "uiFontSize";
-const UI_FONT_SIZE_MIN = 10;
-const UI_FONT_SIZE_MAX = 24;
 
 /** 主题 token 是 Record<string, string>,gpui 侧要 Color:一处断言收口(同 rename-dialog.js)。 */
 function palette() {
@@ -56,10 +51,6 @@ export function normalizeSettings(raw) {
   }
   if (typeof source.closePromptDismissed === "boolean") {
     settings.closePromptDismissed = source.closePromptDismissed;
-  }
-  const uiFontSize = source.uiFontSize;
-  if (typeof uiFontSize === "number" && Number.isFinite(uiFontSize)) {
-    settings.uiFontSize = Math.min(UI_FONT_SIZE_MAX, Math.max(UI_FONT_SIZE_MIN, uiFontSize));
   }
   return settings;
 }
@@ -98,22 +89,6 @@ export async function saveDefaultAgent(agentId) {
 /** 「关闭窗口时不再提示」:CLI 的 closePromptDismissed 只接受 "true" / "false"。 */
 export async function saveClosePromptDismissed(dismissed) {
   return writeSetting(KEY_CLOSE_PROMPT, dismissed === true ? "true" : "false");
-}
-
-/**
- * 用途:保存界面字号 —— 先写 CLI store(唯一真值),再把值转写 herdr settings.json 的
- * ui_font_size(herdr 无此字段的命令面,文件写入是唯一通道)。
- * 怎么用:± 按钮回调;value 已由调用方夹在 10..24。
- * 出错时:CLI 失败上抛(调用方回滚);CLI 成功但 herdr 写失败只 console,真值不受影响。
- * @param {number} size
- */
-export async function saveUiFontSize(size) {
-  const data = await writeSetting(KEY_UI_FONT_SIZE, String(size));
-  const ok = await patchHerdrSettings({ ui_font_size: size });
-  if (!ok) {
-    console.log(`projects-settings: herdr settings.json 写 ui_font_size 失败(store 已记 ${size},重启后仍按旧值)`);
-  }
-  return data;
 }
 
 /**
@@ -242,14 +217,6 @@ function withClosePrompt(settings, dismissed) {
   return next;
 }
 
-/** 界面字号字段的整体写/删(withClosePrompt 同款口径,缺数字时删字段)。 */
-function withUiFontSize(settings, size) {
-  const next = { ...settings };
-  if (typeof size === "number" && Number.isFinite(size)) next.uiFontSize = size;
-  else delete next.uiFontSize;
-  return next;
-}
-
 /**
  * 下拉触发行显示的文案:选中 agent 在候选里就用它的显示名,不在(未安装/缓存缺)就用原 key,
  * 空串即「不设默认」。
@@ -328,62 +295,6 @@ function closePromptRow(state, t) {
 }
 
 /**
- * 用途:界面字号的 ± 处理:乐观更新界面 → CLI 保存 → 转写 herdr settings.json。
- * 怎么用:numberRow 的按钮回调;step 是 ± 步进(0.5);值夹在 10..24。
- * 出错时:CLI 失败回滚界面值 + 弹窗错误行 + toast;herdr 转写失败只警告不回滚(store 是真值)。
- * @param {any} state
- * @param {number} step
- * @param {import("gpui-kit").Context} cx
- */
-function pickUiFontSize(state, step, cx) {
-  const current = typeof state.product.uiFontSize === "number"
-    ? state.product.uiFontSize
-    : 13; // herdr 默认 13:store 没记时按当前实际生效值算
-  const next = Math.min(UI_FONT_SIZE_MAX, Math.max(UI_FONT_SIZE_MIN, Math.round((current + step) * 2) / 2));
-  if (next === current) return;
-  const previous = state.product.uiFontSize;
-  state.product = withUiFontSize(state.product, next);
-  state.productError = null;
-  cx.notify();
-  cx.spawn(async (acx) => {
-    try {
-      state.product = withUiFontSize(state.product, (await saveUiFontSize(next)).uiFontSize);
-    } catch (error) {
-      state.product = withUiFontSize(state.product, previous);
-      state.productError = `保存「界面字号」失败:${cliErrorText(error)}`;
-      notify({ title: "保存失败", body: cliErrorText(error), level: "error" });
-    }
-    acx.notify();
-  });
-}
-
-/**
- * 用途:界面字号一行:标签 + [−] 值 [+](± 0.5,重启应用生效)。
- * 怎么用:renderProductSettings 组装;按钮停传播,不夺终端焦点。
- * @param {any} state
- * @param {any} t 主题 palette
- * @returns {any}
- */
-function uiFontSizeRow(state, t) {
-  const stop = (_e, ecx) => ecx.stop_propagation();
-  const button = (id, label, step) => div().id(`settings-uifont-${id}`).w(28).h(26).flex_none()
-    .rounded(6).flex().items_center().justify_center()
-    .bg(t.input).text_size(13).text_color(t.muted).cursor_pointer()
-    .hover((style) => style.bg(t.hover).text_color(t.foreground))
-    .on_mouse_down("left", stop)
-    .on_click((_e, cx) => pickUiFontSize(state, step, cx))
-    .child(label);
-  const value = typeof state.product.uiFontSize === "number" ? state.product.uiFontSize : 13;
-  return h_flex().id("settings-ui-font-size").h(32).px(10).gap(8).rounded(8).items_center()
-    .bg(t.raised)
-    .child(div().flex_1().min_w(0).text_size(12.5).text_color(t.foreground).child("界面字号(重启生效)"))
-    .child(button("minus", "−", -0.5))
-    .child(h_flex().w(40).justify_center().flex_none()
-      .child(div().text_size(12).text_color(t.muted).child(String(value))))
-    .child(button("plus", "+", 0.5));
-}
-
-/**
  * 用途:渲染产品设置区(两个控件 + 错误行),契约「生产:ProductSettings」在界面上的落点。
  * 怎么用:main.js 的 render 调用;state 就是视图实例的那份状态
  * ({ product, productError, agents, agentsFailed, agentListOpen }),处理器用事件自带的 cx。
@@ -398,7 +309,7 @@ export function renderProductSettings(state) {
   if (!state.product) {
     return wrap.child(div().text_size(11.5).text_color(t.dim).child("正在读取产品设置…"));
   }
-  wrap.child(agentRow(state, t)).child(closePromptRow(state, t)).child(uiFontSizeRow(state, t));
+  wrap.child(agentRow(state, t)).child(closePromptRow(state, t));
   if (state.agentsFailed === true && Array.isArray(state.agents) && state.agents.length > 0) {
     wrap.child(div().text_size(11).text_color(t.dim).child("无法检测已安装 agent:列表取自上次缓存"));
   }
