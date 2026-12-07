@@ -13,6 +13,9 @@ export const MAX_FILES = 1000;
 export const MAX_DIFF_LINES = 1500;
 /** 未跟踪文件按文本造 diff 时的读取上限(与 files-preview.js 的 400KB 一致)。 */
 const TEXT_LIMIT = 400_000;
+/** 未跟踪文件数行的文件上限(T22 F4):git 的 numstat 不含未跟踪文件,只能读文本数行;
+ *  仓库里未跟踪过 20 个时通常是构建产物,再数下去只会拖慢每次刷新,超出就记 0。 */
+const UNTRACKED_STAT_FILES = 20;
 /** 单行字符上限:一行几万字符会把虚拟列表的宽度算到失真。 */
 const LINE_LIMIT = 4000;
 
@@ -57,6 +60,16 @@ export async function readChanges(root, on) {
     // 索引区有改动:porcelain 的第一列不是空格(未跟踪的 `??` 不算)。
     return { path, status, fresh, add: stat.add, del: stat.del, staged: !fresh && xy[0] !== " " };
   });
+  // 未跟踪文件不出现在 numstat 里,`+0 −0` 是假数(T22 F4):按文本数行补上 +N。
+  // 读失败、二进制、超出上限的一律保持 0,不猜。
+  let budget = UNTRACKED_STAT_FILES;
+  for (const file of files) {
+    if (!file.fresh) continue;
+    if (budget-- <= 0) break;
+    const text = await readTextFile(`${root}/${file.path}`, { on }).catch(() => null);
+    if (text === null || text.includes("\0")) continue;
+    file.add = countLines(text.length > TEXT_LIMIT ? text.slice(0, TEXT_LIMIT) : text);
+  }
   return { files, hasHead, limited: entries.length > MAX_FILES };
 }
 
