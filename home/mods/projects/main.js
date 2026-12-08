@@ -25,11 +25,13 @@ import { isRail } from "./layout.js";
 import { staleSessionIds, startSpinnerLoop } from "./rows.js";
 import { renderTree } from "./tree.js";
 import { backfillExternal, takeBackfillJobs } from "./backfill.js";
+import { startWorktreeFlow } from "./confirm-dialogs.js";
+import { openNewSession } from "./new-session.js";
 import { createAgentMenu, openAgentMenu, renderAgentMenu } from "./new-session.js";
 import { createMenuOverlay, renderMenuOverlay } from "./menus.js";
 import { createConfirmDialog, renderConfirmDialog } from "./confirm-dialogs.js";
 import { createRenameDialog, renderRenameDialog } from "./rename-dialog.js";
-import { createWorktreeDialog, renderWorktreeDialog } from "./worktree-dialog.js";
+import { createWorktreeDialog, renderWorktreeDialog, runWorktreeCreate } from "./worktree-dialog.js";
 import {
   COMMAND_RETRIES,
   EXIT_GRACE_MS,
@@ -43,6 +45,13 @@ import {
 
 /** T17 controller 写出的新建会话信号键;这里只读,靠 at 变化去重。 */
 const NEW_SESSION_KEY = "projects.newSession";
+
+/** worktree 流程信号键(菜单写 open、输入层写 create;主副本泵消费,J-019)。 */
+const WORKTREE_SIGNAL_KEY = "projects.worktreeSignal";
+/** 会话启动信号键(agent 菜单写;本 mod 主副本泵消费后跑 openNewSession,J-019)。 */
+const SESSION_START_KEY = "projects.sessionStartSignal";
+/** 信号快泵周期:只读信号键,补偿观测器泵 1s 节拍的交互延迟(J-019 架构的配套值)。 */
+const SIGNAL_PUMP_MS = 120;
 
 /**
  * 宿主给的 props(弹层带 overlay 与分派键,布局块是 {})。
@@ -178,14 +187,26 @@ export default class ProjectsSidebar extends View {
     this.busy = false;
     // 启动时把已有信号的 at 记下:shared 是持久化的,旧信号不该在新进程里弹一次菜单。
     this.newSessionAt = validNewSessionSignal(shared(NEW_SESSION_KEY))?.at ?? null;
+    // worktree 信号同理:启动时把已有 at 记为已消费(shared 持久化,旧信号不重放)。
+    this.worktreeAt = validNewSessionSignal(shared(WORKTREE_SIGNAL_KEY))?.at ?? null;
+    this.sessionStartAt = validNewSessionSignal(shared(SESSION_START_KEY))?.at ?? null;
     if (checking()) return; // herdr-app check 期间:init 直接返回,不定时器、不 exec
     cx.timer.every(SAMPLE_MS, (cx) => this.pump(cx));
+    // 信号快泵(J-019 延迟补偿):弹层只写信号、消费靠轮询,观测器泵 1s 的节拍用户可感知;
+    // 120ms 只读三个信号键(shared() 是内存快照读,近乎零成本),菜单/提交即时生效。
+    cx.timer.every(SIGNAL_PUMP_MS, (cx) => this.consumeSignals(cx));
     // working spinner 帧循环(T22):80ms 一帧,有 working 会话才推帧;只布局副本起,弹层副本共享帧。
     startSpinnerLoop(cx, this);
   }
 
-  async pump(cx) {
+  /** 三个信号键的统一消费入口(快泵每 SIGNAL_PUMP_MS 调一次;消费幂等,靠 at 去重)。 */
+  consumeSignals(cx) {
+    this.consumeWorktreeSignal(cx);
+    this.consumeSessionStartSignal(cx);
     this.consumeNewSession();
+  }
+
+  async pump(cx) {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -469,6 +490,55 @@ export default class ProjectsSidebar extends View {
     }
   }
 
+
+  /**
+   * 消费 worktree 流程信号(J-019:弹层副本里 exec 挂死,菜单/输入层只写信号,这里在主副本执行):
+   * action "open" → 主侧跑 startWorktreeFlow(is-root 复核 + 预取 + 弹输入层);
+   * action "create" → 主侧任务跑 runWorktreeCreate(建 worktree + 开会话)。
+   * 同一个 at 只消费一次(shared 持久化,重启不重放)。
+   * @param {import("gpui-kit").Context} cx 泵给的 Context(create 的任务从它 spawn)
+   */
+  consumeWorktreeSignal(cx) {
+    const raw = shared(WORKTREE_SIGNAL_KEY);
+    const signal = validNewSessionSignal(raw);
+    if (signal === null || signal.at === this.worktreeAt) return;
+    const payload = /** @type {any} */ (raw);
+    this.worktreeAt = signal.at;
+    if (payload.action === "create") {
+      cx.spawn(async (acx) => {
+        await runWorktreeCreate({
+          projectId: signal.projectId,
+          path: typeof payload.path === "string" ? payload.path : "",
+          spaceId: typeof payload.spaceId === "string" ? payload.spaceId : null,
+          name: typeof payload.name === "string" ? payload.name : "",
+          base: typeof payload.base === "string" ? payload.base : ""
+        }, acx);
+      }, { owner: null });
+      return;
+    }
+    startWorktreeFlow(signal.projectId);
+  }
+
+  /**
+   * 消费会话启动信号(J-019:agent 菜单是弹层副本,选中后不执行只写信号,这里在主副本跑
+   * openNewSession——开终端、建记录的全部 CLI 流程都在主侧任务里)。同一 at 只消费一次。
+   * @param {import("gpui-kit").Context} cx 泵给的 Context(任务从它 spawn)
+   */
+  consumeSessionStartSignal(cx) {
+    const raw = shared(SESSION_START_KEY);
+    const signal = validNewSessionSignal(raw);
+    if (signal === null || signal.at === this.sessionStartAt) return;
+    const payload = /** @type {any} */ (raw);
+    this.sessionStartAt = signal.at;
+    cx.spawn(async (acx) => {
+      await openNewSession({
+        projectId: signal.projectId,
+        path: typeof payload.path === "string" ? payload.path : "",
+        worktree: payload.worktree ?? null,
+        agent: payload.agent ?? null
+      }, acx);
+    }, { owner: null });
+  }
   render(cx) {
     if (this.overlay !== null) {
       // T25:弹层副本每次 render 重读 props() 分派(菜单/对话框);读不到时用建状态那份

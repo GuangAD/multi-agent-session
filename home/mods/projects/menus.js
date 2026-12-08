@@ -20,14 +20,13 @@
 // 无顶层 await、run() 恒返回 null;记录与 CLI 交互全部经 ./cli.js 与 confirm-dialogs.js。
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, exec, notify, openOverlay, shared, theme, window as windowInfo } from "herdr";
+import { checking, closeOverlay, exec, notify, openOverlay, setShared, shared, theme, window as windowInfo } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { AGENTS_KEY, openAgentMenu } from "./new-session.js";
 import { openSessionById } from "./open.js";
 import {
   importProjectHistory,
   isImporting,
-  openCreateWorktreeConfirm,
   openDeleteSessionConfirm,
   openRemoveProjectConfirm
 } from "./confirm-dialogs.js";
@@ -198,8 +197,10 @@ export function projectMenu(p, env) {
             label: "建 worktree 会话…",
             disabled: id === "",
             run: () => {
+              // J-019:菜单是弹层副本,任何 exec 都会挂死——只写 open 信号,
+              // 由主副本泵(projects.worktreeSignal)消费后在主侧跑 worktree is-root 复核与输入层。
+              setShared("projects.worktreeSignal", { action: "open", projectId: id, at: Date.now() });
               close();
-              openCreateWorktreeConfirm(id, name);
             }
           })
         ]

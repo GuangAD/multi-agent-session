@@ -33,6 +33,8 @@ import { callCli, cliErrorText } from "./cli.js";
 import { awaitTab, resolveSpace, uniqueName } from "./space-resolve.js";
 
 export const AGENTS_KEY = "projects.agents"; // 共享键(spec 共享键表)
+/** 会话启动信号的 shared 键(agent 菜单写、主副本泵消费,J-019)。 */
+const SESSION_START_KEY = "projects.sessionStartSignal";
 const MENU_WIDTH = 240;
 const MENU_ROW_H = 30;
 const MENU_CHROME_H = 70;                    // 标题行 + 分隔线 + 页脚 + 内边距(gap 已含在行高估算里)
@@ -110,8 +112,10 @@ async function loadProject(projectId) {
  * 怎么用:新 tab 反查到 terminal 后立刻调用;贴标签失败只记日志,不影响记录与终端。
  * 出错时:create/claim 失败上抛(调用方提示「终端已打开但记录未登记」);贴标签失败吞掉。
  */
-async function registerShellSession(projectId, terminal) {
-  const created = await callCli(["session", "create", "--project", projectId]);
+async function registerShellSession(projectId, terminal, worktree) {
+  const args = ["session", "create", "--project", projectId];
+  if (worktree) args.push("--worktree", worktree.path, "--branch", worktree.branch, "--base", worktree.base);
+  const created = await callCli(args);
   const sessionId = created && created.session && typeof created.session.id === "string"
     ? created.session.id
     : "";
@@ -125,13 +129,19 @@ async function registerShellSession(projectId, terminal) {
 }
 
 /**
- * 用途:在指定项目目录开一个新终端并启动 agent(spec 函数契约 openNewSession)。
+ * 用途:在指定目录(worktree 会话用其工作副本目录,普通会话用项目目录)开一个新终端并启动
+ * agent(spec 函数契约 openNewSession)。
  * 怎么用:argv 用 agent.run;新 tab 反查到 terminal 后立刻建 shell 记录并 claim/贴标签(J-014),
- * 观测器识别到 agent 时 set-agent 复用同一条,不新建。cx 是发起调用的 cx.spawn 的 AsyncContext。
+ * 观测器识别到 agent 时 set-agent 复用同一条,不新建。worktree 非空时会话记录携带 worktree 三项
+ * (session create --worktree/--branch/--base),终端的 folder 也落在工作副本目录。
+ * cx 是主副本泵 spawn 的 AsyncContext(J-019:本函数含 exec,只能在主副本任务里跑)。
  * 出错时:不抛;失败时 notify 一行中文(终端可能已经打开,记录未登记也照实说)。
  */
 export async function openNewSession(p, cx) {
   const agent = p && p.agent;
+  const worktree = p && p.worktree && typeof p.worktree.path === "string" && p.worktree.path !== ""
+    ? p.worktree
+    : null;
   // agent 缺省 = 「新建空终端」(T22 F3):argv 不传,herdr 就起干净 shell;记录照 J-014 建 shell 记录。
   const argv = agent && Array.isArray(agent.run) && agent.run.length > 0 ? agent.run : null;
   let project;
@@ -152,9 +162,10 @@ export async function openNewSession(p, cx) {
       cx
     );
     const tabName = uniqueName("tab");
+    const folder = worktree ? worktree.path : path;
     run("tab.new", argv === null
-      ? { name: tabName, space: spaceId, folder: path }
-      : { name: tabName, space: spaceId, folder: path, argv });
+      ? { name: tabName, space: spaceId, folder }
+      : { name: tabName, space: spaceId, folder, argv });
     const tab = await awaitTab(cx, spaceId, tabName);
     if (tab === null) {
       notify({
@@ -178,7 +189,7 @@ export async function openNewSession(p, cx) {
     return;
   }
   try {
-    await registerShellSession(project.id, terminal);
+    await registerShellSession(project.id, terminal, worktree);
   } catch (error) {
     notify({
       title: "会话记录未登记",
@@ -223,42 +234,43 @@ function closeSelf(state) {
   if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
 }
 
-/** 选中一项:弹层只负责选中与关闭;开终端是一条刻意不属于任何视图的任务(见 I2)。
- *  @param {any} state 本层弹层的状态(createAgentMenu 建)
- *  @param {import("gpui-kit").Context} cx 事件处理器给的 Context,只在本函数内用。
+/**
+ * 用途:选中一个 agent 行:写会话启动信号交主副本泵执行(J-019),弹层即刻关闭。
+ * 怎么用:agent 传 normalizeAgent 归一的一条菜单条目;worktree 上下文(若有)随信号带出。
+ * 为什么只写信号:菜单是弹层副本,任务/回调里 exec 实测挂死(2026-12-08 落盘探针),
+ * 开终端与建记录的 CLI 流程由主副本泵的 main.js consumeSessionStartSignal 在主侧执行,
+ * 错误由主侧 notify 全局 toast 报告,不依赖本弹层存活。
+ * @param {any} state 本层弹层的状态(createAgentMenu 建)
+ * @param {any} agent normalizeAgent 归一的一条菜单条目
+ * @param {import("gpui-kit").Context} cx 事件处理器给的 Context(本函数不再使用,签名保持)。
  */
 function startFromMenu(state, agent, cx) {
-  const request = { projectId: state.projectId, path: state.path, agent };
-  // I2:先起任务再关弹层。owner: null —— 任务不属于任何视图(gpui-shell.d.ts TaskOptions
-  // 「null outlives every view」),否则默认 owner 是即将被关掉的弹层视图,任务可能随它释放
-  // 而被取消,表现为「菜单关了、什么都没发生」。任务体内只用 spawn 给的 AsyncContext,
-  // 不持有 cx、不 setTimeout。
-  cx.spawn(async (acx) => {
-    await openNewSession(request, acx);
-  }, { owner: null });
+  setShared(SESSION_START_KEY, {
+    projectId: state.projectId,
+    path: state.path,
+    worktree: state.worktree ?? null,
+    agent: { key: agent.key, run: agent.run },
+    at: Date.now()
+  });
   closeSelf(state);
 }
 
 /**
  * 用途:菜单里的「新建空终端」(T22 F3;D6 的一层菜单本该有这一项)。
- * 怎么用:与 startFromMenu 同一条任务路径,只是不传 agent —— openNewSession 于是不给 argv。
- * 出错时:不抛;openNewSession 自己 notify。
+ * 怎么用:与 startFromMenu 同一条信号路径,只是 agent 为 null —— openNewSession 于是不给 argv。
+ * 出错时:不抛;主侧 openNewSession 自己 notify。
  * @param {any} state 本层弹层的状态(createAgentMenu 建)
- * @param {import("gpui-kit").Context} cx 点击给的 Context,只在本函数内用
+ * @param {import("gpui-kit").Context} cx 点击给的 Context(本函数不再使用,签名保持)
  */
 function startEmptyFromMenu(state, cx) {
-  const request = { projectId: state.projectId, path: state.path, agent: null };
-  // 与 startFromMenu 同款:先起任务(owner:null,不随弹层释放被取消),openNewSession 自己 notify 错误。
-  // Why closeSelf 在任务尾部而不是点击处:startEmptyFromMenu 的错误呈现依赖任务里的 notify,
-  // 立即关弹层会把刚弹的 toast 一起带走,表现为「点了没反应」(T22 真机定位,2026-12-07)。
-  cx.spawn(async (acx) => {
-    try {
-      await openNewSession(request, acx);
-    } catch (error) {
-      notify({ title: "新建空终端失败", body: errorText(error), level: "error" });
-    }
-    closeSelf(state);
-  }, { owner: null });
+  setShared(SESSION_START_KEY, {
+    projectId: state.projectId,
+    path: state.path,
+    worktree: state.worktree ?? null,
+    agent: null,
+    at: Date.now()
+  });
+  closeSelf(state);
 }
 
 /** 数字键 1–9:序号即 orderedAgents 里的位置(与行尾提示一致)。
@@ -348,20 +360,21 @@ function resolvePath(state, cx) {
  * 内容由 main.js 的 render 分派到 renderAgentMenu。p.path 已知时直接用,
  * 空串时弹层自己经 project list 补。
  * 出错时:不抛;knownAgents() 失败时用旧缓存并提示「无法检测已安装 agent」。
- * @param {{projectId?: string, path?: string}} p
+ * @param {{projectId?: string, path?: string, worktree?: {path: string, branch: string, base: string} | null}} p
  */
 export function openAgentMenu(p) {
   if (checking()) return; // herdr-app check 会真跑 init/渲染链路:不弹层、不 exec
   const projectId = p && typeof p.projectId === "string" ? p.projectId : "";
   if (projectId === "") return;
   const path = p && typeof p.path === "string" ? p.path : "";
+  const worktree = p && p.worktree && typeof p.worktree.path === "string" ? p.worktree : null;
   openOverlay({
     mod: "projects",
     kind: "popup",
     frame: "none",
     width: MENU_WIDTH,
     height: menuHeight(cachedAgents()),
-    props: { menu: "agent", projectId, path }
+    props: { menu: "agent", projectId, path, worktree }
   });
 }
 
@@ -375,7 +388,9 @@ export function openAgentMenu(p) {
 export function createAgentMenu(p, cx) {
   const state = {
     projectId: p && typeof p.projectId === "string" ? p.projectId : "",
+    projectId: p && typeof p.projectId === "string" ? p.projectId : "",
     path: p && typeof p.path === "string" ? p.path : "",
+    worktree: p && p.worktree && typeof p.worktree.path === "string" ? p.worktree : null,
     overlay: p && typeof p.overlay === "string" ? p.overlay : "",
     agents: cachedAgents(),
     loading: false,

@@ -11,8 +11,9 @@
 //   确认 = 起任务(owner: null)执行 action,再 closeOverlay(props().overlay);取消/Esc = 不动作。
 //   命令面不再经 shared 暂存参数,也没有 nextCommand 循环(外部命令入口随之收掉,
 //   keys.json 里本来就没有 projects.* 的绑定)。
-//   action 三条:deleteSession{args:{sessionId}} / removeProject{args:{projectId}} /
-//   createWorktree{args:{projectId}}(后者确认后先 worktree is-root 再弹 worktree-dialog.js 的输入层)。
+//   action 两条:deleteSession{args:{sessionId}} / removeProject{args:{projectId}}。
+//   「建 worktree 会话」不走确认层(2026-12-08 用户裁决去掉):菜单直接调 startWorktreeFlow
+//   (worktree is-root 复核后弹 worktree-dialog.js 的输入层)。
 //   导入历史会话不走 confirm(它不破坏任何东西),由项目菜单就地执行。
 //
 // 删会话顺序(brief 第 5 节第 12 条):终端在跑先 terminal.kill → 记录带 worktree 时 worktree remove
@@ -39,7 +40,6 @@ import { openWorktreeDialog } from "./worktree-dialog.js";
 // 修复轮 1 在「移除项目」原文末尾补一句终端影响:该命令现在先关掉项目下的活终端(见 killProjectTerminals)。
 export const CONFIRM_DELETE_SESSION_DETAIL = "将删除该会话的记录。agent 的对话本体不会被删除,之后仍可从「导入」找回。";
 export const CONFIRM_REMOVE_PROJECT_DETAIL = "将移除该项目及其下的会话记录。磁盘文件与 agent 对话不受影响。该项目下正在运行的终端会被关闭。";
-export const CONFIRM_CREATE_WORKTREE_DETAIL = "将在该项目的 .worktree 下新建一份工作副本,并在其中开一个会话。磁盘文件与 agent 对话不受影响。";
 
 /** 确认框尺寸(设计值):标题 + 一段说明(最多两三行)+ 取消/确认两按钮。 */
 const DIALOG_WIDTH = 460;
@@ -178,31 +178,8 @@ export function openRemoveProjectConfirm(projectId, name) {
   });
 }
 
-/**
- * 用途:建 worktree 会话的确认弹窗(契约完成标准 2)。确认后先 worktree is-root
- * 再弹名称/起点分支输入(worktree-dialog.js),真正建目录在输入提交之后。
- * @param {string} projectId
- * @param {string} name 显示用项目名(可为空)
- */
-export function openCreateWorktreeConfirm(projectId, name) {
-  if (checking()) return;
-  const label = typeof name === "string" && name !== "" ? name : "该项目";
-  openOverlay({
-    mod: "projects",
-    kind: "dialog",
-    width: DIALOG_WIDTH,
-    height: DIALOG_HEIGHT,
-    props: {
-      dialog: "confirm",
-      title: `在「${label}」建 worktree 会话?`,
-      detail: CONFIRM_CREATE_WORKTREE_DETAIL,
-      action: "createWorktree",
-      args: { projectId }
-    }
-  });
-}
 
-// —— 三条确认动作的实现 ——
+// —— 两条确认动作的实现 ——
 
 /**
  * 用途:删一条会话记录(契约完成标准 2、开发步骤 5)。
@@ -404,13 +381,16 @@ export async function importProjectHistory(projectId) {
   }
 }
 
+
 /**
- * 用途:建 worktree 会话的第一步(契约开发步骤 4):先 worktree is-root 再交名称输入。
- * 怎么用:确认框的「确认」调用;is-root 为真才 openOverlay 出 worktree-dialog.js 的名称/起点分支输入。
+ * 用途:建 worktree 会话的入口:worktree is-root 兜底复核后交名称输入。
+ * 怎么用:项目菜单「建 worktree 会话…」直接调用(2026-12-08 用户裁决去掉确认层);
+ * is-root 为真才 openOverlay 出 worktree-dialog.js 的名称/起点分支输入——菜单显示条件是
+ * 行模型的 isRepoRoot,可能过期,这里的 CLI 复核仍然必要。
  * 出错时:不抛;判不了/非仓库根 → 中文 toast,不弹层。
  * @param {string} projectId
  */
-async function startWorktreeFlow(projectId) {
+export async function startWorktreeFlow(projectId) {
   if (typeof projectId !== "string" || projectId === "") {
     notify({ title: "无法建 worktree 会话", body: "命令参数不全:缺少项目 id", level: "error" });
     return;
@@ -418,10 +398,14 @@ async function startWorktreeFlow(projectId) {
   let project;
   let isRoot = false;
   try {
-    project = await loadProject(projectId);
+    // 两个只读 CLI 互不依赖,并行起(各 ~150-300ms 的子进程,串行白等一倍)。
+    const [loaded, rootData] = await Promise.all([
+      loadProject(projectId),
+      callCli(["worktree", "is-root", "--project", projectId])
+    ]);
+    project = loaded;
     if (project === null) throw Object.assign(new Error("项目记录不存在:可能已被移除"), { code: "PROJECT_NOT_FOUND" });
-    const data = await callCli(["worktree", "is-root", "--project", projectId]);
-    isRoot = data?.isRoot === true;
+    isRoot = rootData?.isRoot === true;
   } catch (error) {
     toastError("无法建 worktree 会话", error);
     return;
@@ -430,7 +414,7 @@ async function startWorktreeFlow(projectId) {
     notify({ title: "不能建 worktree 会话", body: "项目目录不是 git 仓库根(brief 第 5 节第 63、64 条)", level: "warning" });
     return;
   }
-  openWorktreeDialog(project);
+  await openWorktreeDialog(project);
 }
 
 /**
@@ -448,9 +432,6 @@ async function runConfirmedAction(action, args) {
       return;
     case "removeProject":
       await removeProject(safe.projectId);
-      return;
-    case "createWorktree":
-      await startWorktreeFlow(safe.projectId);
       return;
     default:
       notify({ title: "未知命令", body: `本 mod 不认「${String(action)}」,已忽略`, level: "error" });

@@ -13,7 +13,7 @@ import { notify, panes, run, spaces } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 
 export const UNIQUE_PREFIX = "soloport-new-"; // 新建 space/tab 的唯一名前缀(契约钉死)
-export const LOOKUP_TIMEOUT_MS = 1500;        // 唯一名反查上限(契约钉死)
+export const LOOKUP_TIMEOUT_MS = 4000;       // 唯一名反查上限(契约 1500ms 真机偏紧:tab.new 生效慢于 1.5s 时误走「终端未定位」降级,2026-12-08 test2 实测放宽;门 3 统一修订契约值)
 export const POLL_MS = 100;                   // 反查间隔
 
 // 单次加载内递增:同一毫秒连点两次也不会撞名(名字只需在当前进程里唯一到被反查到)

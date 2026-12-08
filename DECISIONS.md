@@ -110,3 +110,15 @@
 - 状态:有效 · 2026-12-06 · 来源:真机实测(T25/T26 修复;`window.open_dialog` 在 mod 沙箱里存在但静默无效,桩宿主曾伪造 global window 掩盖了它)
 - 判断:mod 里的菜单与对话框一律 `openOverlay({ mod: <自己>, kind: "popup" | "dialog", width, height, frame?, modal?, props })`,内容由**自己这个 mod 作为 overlay 副本**渲染(`init(props, cx)` 按 props 建状态、`render` 按 props 分派),关闭 `closeOverlay(props().overlay)`,Esc 归宿主。`window.open_dialog` / `close_dialog` 一律不用。popup 加 `frame: "none"`,否则宿主框与自绘框叠两层。
 - 波及:任何新弹层;`herdr-app check` 与桩宿主都覆盖不到这条(它们不跑真窗口),验收只能真机 + 截图。
+
+## J-019 弹层副本不执行:续体靠入口点驱动,子进程操作一律主侧或信号化
+
+- 状态:有效 · 2026-12-08 · 来源:落盘探针真机实测 + gpui-kit scheduler 源码核读(worktree 分支下拉,plan.md 2026-12-08 变更登记;上承 2026-12-07 实验的「根因未锁定」)
+- 判断:QuickJS 的 promise 续体只在「脚本入口点」(click/change/timer/load/渲染帧尾)被排空——**弹层副本的 UI 一静止,副本里 `await` 之后的流程即冻结**。副本里发起的子进程**会真实执行**(副作用落盘),但 JS 流程停在 job 队列里不再推进,表现为「挂死/半完成」;主副本有观测器 timer(自带入口点)永不冻结。因此:①弹层需要的数据由主副本预取、经 openOverlay props 下传(如 `openWorktreeDialog` 预取 worktree list + branches);②弹层发起的操作只写 shared 信号,主副本泵消费后在主侧执行(`projects.worktreeSignal` / `projects.sessionStartSignal`,参考 `main.js` 的 consumeWorktreeSignal / consumeSessionStartSignal;120ms 快泵补偿轮询延迟)。UI 组件内覆盖(gpui-kit `Popup`)在弹层里渲染正常,与独立开层是两回事。
+- 波及:任何要在弹层里读记录/起子进程的新特性(先想 props 带什么、信号带什么,而不是弹层自己 exec);`herdr-app check` 与桩宿主覆盖不到(静止副本只在真机发生),验收必须真机;排查「副作用已落盘但流程断裂」的半完成态先查入口点(实例:worktree/test2)。
+
+## J-020 建 worktree 会话不经确认层
+
+- 状态:有效 · 2026-12-08 · 来源:用户裁决(输入层已含名称与分支,确认层信息冗余)
+- 判断:项目菜单「建 worktree 会话…」直接进输入层;`startWorktreeFlow` 里的 `worktree is-root` CLI 复核保留(菜单显示条件是行模型缓存的 isRepoRoot,可能过期)。confirm-dialogs 的 createWorktree action、文案常量与确认框函数已删;破坏性拦截(分支占用、脏改动)由 CLI 侧既有规则承担。
+- 波及:将来任何「确认层」回归须先推翻本条。
