@@ -1,6 +1,6 @@
 // 建 worktree 会话的名称输入(T12 契约开发步骤 3;T25 起改由 openOverlay 的 dialog 弹层承载)。
 // 流程(T1 起双向闭环):菜单「建 worktree 会话…」→ open 信号 → 主侧 startWorktreeFlow
-// (worktree is-root 复核 + 预取)→ openOverlay 出本弹层 → 填名称 / 起点分支
+// (worktree overview 一次取齐:根判定复核 + 预取)→ openOverlay 出本弹层 → 填名称 / 起点分支
 // (起点分支必填:CLI 的 --worktree 分支要求 --base,见修复轮 1 的 C2)
 // → 提交写 create 信号(reqAt=at)、弹层保持打开进「创建中…」禁用按钮、不阻塞侧栏
 // → 主侧 runWorktreeCreate(is-root 再复核 → worktree create)→ 弹 agent 菜单(选中后经
@@ -10,8 +10,9 @@
 // T25 载体:openOverlay({ mod: "projects", kind: "dialog", width: 460, height: 340,
 //   props: { dialog: "worktree", projectId, path, spaceId, worktrees, branches } }),
 // 视图状态由 main.js 的 init 经 createWorktreeDialog() 建在 overlay 实例上:两个 InputState 与焦点
-// 句柄都在 init 里建(InputState.new 不能在 render 里)。worktree 列表与分支候选由 openWorktreeDialog
-// 在主副本侧预取、随 props 下传(弹层副本的 init 任务里 exec 实测挂死,2026-12-08 落盘探针)。
+// 句柄都在 init 里建(InputState.new 不能在 render 里)。worktree 列表与分支候选由调用链
+// (startWorktreeFlow 的 worktree overview,T6 三查并一)在主副本侧取齐、随 props 下传
+// (弹层副本的 init 任务里 exec 实测挂死,2026-12-08 落盘探针)。
 // 关闭只关自己这层(closeOverlay(props().overlay));Esc 归宿主。
 //
 // mod 纪律:无 npm、不持有 cx、cx.timer 不用、无 setTimeout(等待用 cx.sleep 派生的 awaitTab)、
@@ -51,39 +52,6 @@ function errorText(error) {
  *  在这里一次断言收口,新文件不新增类型面诊断(既有文件各自的同类噪声不动)。 */
 function palette() {
   return /** @type {Record<string, any>} */ (theme());
-}
-
-/** 已有 worktree 列表(占用提示的数据源);读不到按空表 —— 没有提示,create 自己会报错。 */
-async function listWorktrees(projectId) {
-  try {
-    const data = await callCli(["worktree", "list", "--project", projectId]);
-    return Array.isArray(data?.worktrees) ? data.worktrees : [];
-  } catch (error) {
-    console.log(`projects: 读不到 worktree 列表:${errorText(error)}`);
-    return [];
-  }
-}
-
-/**
- * 用途:起点分支的候选列表(CLI `worktree branches`,当前分支 HEAD 排最前)。
- * 怎么用:openWorktreeDialog 在主副本侧按项目 id 取一次,随 props 下传弹层;空表 = 下拉不出候选,输入框照旧手输。
- * 出错时:不抛;git 缺失/非仓库根这类 CLI 错误只记日志 —— 手填路径仍然是完整可用的退路。
- * 为什么在主侧取:弹层副本的 init 任务里 exec 实测挂死(2026-12-08 落盘探针),callCli 依赖 exec,取数必须留在主副本。
- * @param {string} projectId store 项目 id(worktree 组的 --project 语义是 id,项目路径在 CLI 侧从记录读)
- * @returns {Promise<string[]>}
- */
-async function listBranches(projectId) {
-  if (typeof projectId !== "string" || projectId === "") return [];
-  try {
-    const data = await callCli(["worktree", "branches", "--project", projectId]);
-    const list = Array.isArray(data?.branches)
-      ? data.branches.filter((b) => typeof b === "string" && b !== "")
-      : [];
-    return list;
-  } catch (error) {
-    console.log(`projects: 读不到分支列表:${errorText(error)}`);
-    return [];
-  }
 }
 
 /** 名称是否与已有 worktree 的分支撞车(只提示、不禁用输入;提交前再判一次)。 */
@@ -354,13 +322,14 @@ function renderDialog(state) {
 /**
  * 用途:打开「建 worktree 会话」的名称输入弹层(契约开发步骤 3)。
  * 怎么用:确认那层的任务里(is-root 判过之后)调用;经 openOverlay 开一层 dialog(props.dialog = "worktree"),
- * 状态与输入框由 createWorktreeDialog 在实例上建。分支候选在本函数(主副本侧)预取后经 props 下传:
- * 弹层副本的 init 任务里 exec 实测挂死(2026-12-08 落盘探针),而主副本的 exec
- * 通道(rail/observer 的 callCli 同路)一直正常 —— 数据取数留在主侧,弹层只渲染。
- * 出错时:不抛;预取失败按空表下传(弹层内手输路径仍在)。
- * @param {{id?: string, path?: string, spaceId?: string | null}} project 项目记录
+ * 状态与输入框由 createWorktreeDialog 在实例上建。worktrees 与 branches 由调用方经 worktree overview
+ * 主侧一次取齐(T6 三查并一)后传入,本函数不再发 CLI:弹层副本的 init 任务里 exec 实测挂死
+ * (2026-12-08 落盘探针),数据取数留在主侧调用链,弹层只渲染。
+ * 出错时:不抛;预取缺位/畸形按空表归一下传(弹层内手输路径仍在)。
+ * @param {{id?: string, path?: string, spaceId?: string | null}} project 项目记录(overview 的 project)
+ * @param {{worktrees?: any, branches?: any}} prefetch overview 预取数据(可缺位)
  */
-export async function openWorktreeDialog(project) {
+export async function openWorktreeDialog(project, prefetch) {
   if (checking()) return; // herdr-app check 会真跑 init 链路:不弹层
   const projectId = project && typeof project.id === "string" ? project.id : "";
   const path = project && typeof project.path === "string" ? project.path : "";
@@ -369,23 +338,13 @@ export async function openWorktreeDialog(project) {
     return;
   }
   const spaceId = project && typeof project.spaceId === "string" ? project.spaceId : null;
-  // 主侧预取(占用提示的 worktree list 与下拉候选的 branches):callCli 走 exec,
-  // 弹层副本里 exec 实测挂死(2026-12-08 落盘探针),取数必须留在主副本,结果随 props 下传。
-  // 两个只读 CLI 互不依赖,并行起(子进程各 ~150-300ms,串行白等一倍)。
-  let worktrees = [];
-  let branches = [];
-  await Promise.all([
-    listWorktrees(projectId)
-      .then((list) => { worktrees = list; })
-      .catch((error) => console.log(`projects: 读不到 worktree 列表:${errorText(error)}`)),
-    callCli(["worktree", "branches", "--project", projectId])
-      .then((data) => {
-        branches = Array.isArray(data?.branches)
-          ? data.branches.filter((b) => typeof b === "string" && b !== "")
-          : [];
-      })
-      .catch((error) => console.log(`projects: 读不到分支列表:${errorText(error)}`))
-  ]);
+  // 预取已随 overview 一并取回(T6);这里只做空表归一,不再发 CLI:
+  // worktrees(占用提示)缺位按空表 —— 没有提示,create 自己会报错;branches(下拉候选)
+  // 缺位按空表 —— 下拉不出候选,输入框照旧手输。
+  const worktrees = Array.isArray(prefetch?.worktrees) ? prefetch.worktrees : [];
+  const branches = Array.isArray(prefetch?.branches)
+    ? prefetch.branches.filter((b) => typeof b === "string" && b !== "")
+    : [];
   openOverlay({
     mod: "projects",
     kind: "dialog",
@@ -448,7 +407,7 @@ export function createWorktreeDialog(p, cx) {
   state.handle = cx.focus_handle();
   state.handle.focus();
   state.nameInput.focus();
-  // 数据(worktrees/branches)已在 openWorktreeDialog 主侧预取、随 props 到位;副本不取数、不起任务:
+  // 数据(worktrees/branches)已随 worktree overview 在主侧调用链取齐、随 props 到位;副本不取数、不起任务:
   // 弹层副本的 init 任务里 exec 实测挂死(2026-12-08 落盘探针 r2 挂在 exec node -v),任务整体拆除。
   if (checking()) {
     return state;

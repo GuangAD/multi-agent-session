@@ -13,7 +13,7 @@
 //   keys.json 里本来就没有 projects.* 的绑定)。
 //   action 两条:deleteSession{args:{sessionId}} / removeProject{args:{projectId}}。
 //   「建 worktree 会话」不走确认层(2026-12-08 用户裁决去掉):菜单直接调 startWorktreeFlow
-//   (worktree is-root 复核后弹 worktree-dialog.js 的输入层)。
+//   (worktree overview 一次取齐:根判定复核 + 预取后弹 worktree-dialog.js 的输入层,T6)。
 //   导入历史会话不走 confirm(它不破坏任何东西),由项目菜单就地执行。
 //
 // 删会话顺序(brief 第 5 节第 12 条):终端在跑先 terminal.kill → 记录带 worktree 时 worktree remove
@@ -104,13 +104,6 @@ function closeSelf(state) {
   if (state.closed) return;
   state.closed = true;
   if (typeof state.overlay === "string" && state.overlay !== "") closeOverlay(state.overlay);
-}
-
-/** 记录读盘:右键菜单与命令都要项目目录/名称,行模型里没有(与 new-session.js 的私有同名函数同义)。 */
-async function loadProject(projectId) {
-  const data = await callCli(["project", "list"]);
-  const projects = Array.isArray(data?.projects) ? data.projects : [];
-  return projects.find((project) => project && project.id === projectId) ?? null;
 }
 
 /** 终端地址是否仍在跑:kill 之前判一次,记录里的 terminalId 可能早已失效。 */
@@ -383,10 +376,11 @@ export async function importProjectHistory(projectId) {
 
 
 /**
- * 用途:建 worktree 会话的入口:worktree is-root 兜底复核后交名称输入。
+ * 用途:建 worktree 会话的入口:worktree overview 一次取齐(项目记录 + 根判定复核 + 弹层预取)后交名称输入。
  * 怎么用:项目菜单「建 worktree 会话…」直接调用(2026-12-08 用户裁决去掉确认层);
  * is-root 为真才 openOverlay 出 worktree-dialog.js 的名称/起点分支输入——菜单显示条件是
- * 行模型的 isRepoRoot,可能过期,这里的 CLI 复核仍然必要。
+ * 行模型的 isRepoRoot,可能过期,这里的 CLI 复核仍然必要。原 loadProject + is-root 两连调
+ * 与弹层侧的 list/branches 预取并成 overview 一条命令(打开链三查并一,T6)。
  * 出错时:不抛;判不了/非仓库根 → 中文 toast,不弹层。
  * @param {string} projectId
  */
@@ -397,15 +391,16 @@ export async function startWorktreeFlow(projectId) {
   }
   let project;
   let isRoot = false;
+  let overview = null;
   try {
-    // 两个只读 CLI 互不依赖,并行起(各 ~150-300ms 的子进程,串行白等一倍)。
-    const [loaded, rootData] = await Promise.all([
-      loadProject(projectId),
-      callCli(["worktree", "is-root", "--project", projectId])
-    ]);
-    project = loaded;
+    // 打开链三查并一(T6):overview 一条命令带回项目记录、根判定与弹层预取数据(主副本侧 exec 通道)。
+    overview = await callCli(["worktree", "overview", "--project", projectId]);
+    project =
+      overview && typeof overview.project === "object" && overview.project !== null
+        ? overview.project
+        : null;
     if (project === null) throw Object.assign(new Error("项目记录不存在:可能已被移除"), { code: "PROJECT_NOT_FOUND" });
-    isRoot = rootData?.isRoot === true;
+    isRoot = overview?.isRoot === true;
   } catch (error) {
     toastError("无法建 worktree 会话", error);
     return;
@@ -414,7 +409,8 @@ export async function startWorktreeFlow(projectId) {
     notify({ title: "不能建 worktree 会话", body: "项目目录不是 git 仓库根(brief 第 5 节第 63、64 条)", level: "warning" });
     return;
   }
-  await openWorktreeDialog(project);
+  // 列表畸形按空表归一降级(手输路径不变),归一在 openWorktreeDialog 收口
+  await openWorktreeDialog(project, { worktrees: overview?.worktrees, branches: overview?.branches });
 }
 
 /**

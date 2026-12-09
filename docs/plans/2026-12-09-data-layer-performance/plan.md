@@ -37,7 +37,7 @@ Phase 3(观测器切换)不单独立任务:callCli 三层落地后泵的数据�
       主测层:人工测试
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 4 项
       挡谁:无
-- [ ] **T6 复合命令与 bench 固化**
+- [x] **T6 复合命令与 bench 固化**
       交付:worktree overview(3 查并 1)、session create --terminal(claim 并入)落地并接线 mod;bench 脚本固化
       主测层:模块内单测
       测试层:模块内单测 3 条 / 模块间集成 0 条 / E2E 0 条 / 人工 3 项
@@ -118,6 +118,20 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
     1. serveCall 十类传输层失败全部静默回退一次性;ok:false 业务封套不回退——回退只发生在命令必未执行过的场景,唯一例外慢写超时(占用检查兜底)
     2. mod 不拉 serve(CLI 收尾 ensureServe 已挂);T5 注意完全静默僵死时泵单笔最坏 ~30s,会拖慢一轮观测
     3. T6 写命令(worktree overview 只读/create --terminal 写)经 serveCall:业务失败封套同形上抛,结果信号语义不受回退影响
+
+- T6 复合命令与 bench 固化 | 完成 | commit 本提交(代码与本记账同一 commit)
+  - 实现者:subagent(worker;中途 controller 纠偏一次——自建批量编辑脚本踩混换行符,改最小路径收尾) | 上下文 40% → 45%
+  - 测试层:复合命令单测 3(overview 假 service 1 + --terminal 2,真红→绿)/ 全量 131/131(基线 128 零回归)/ tsc 双投影 0 错 / cli/src eslint 0 errors / node --check ×3 / 双目录 herdr-app check 双过 + 安装目录 cmp 一致 / bench 双跑 exit 0 / 人工 3 项待用户(门 3)
+  - 基线:3c541fc8
+  - 评审:reviewer(独立)——通过,0 Critical/0 Important;Minor 2 条挂起门 3(①bench waitServeUp 死文案「100s」实为 ~5s;②T6.md「预取失败按空表降级」口径收窄——is-root 过但 list/branches 失败现为整链 toast 不弹层,已注明)
+  - 豁免:无
+  - 裁决:①service 模块常量改参数传入(契约授权的最小重构,既有四 action 行为保真经 diff 删侧核实);②vitest 5 无 -k,以 -t 同义执行(条数不变);③bench「serve 往返」载荷取 settings get(只读轻命令代表管道往返)
+  - 变更登记:①T5 执行点调整——T5 为纯真机验收任务无代码交付,其 4 项人工项并入门 3 人工清单由用户执行(依赖 T4 已满足);②T6.md 预取降级口径收窄如上
+  - ⚠️ 归档:is-root 过但 list/branches 失败的竞态 → 门 3 人工清单第 1 项顺带核对
+  - 结论:
+    1. bench 实测(本机):serve 路 project list 1.5ms(一次性 115.7ms,快 79 倍)、serve 往返 1.2ms(136.4ms,快 112 倍)、overview 141ms(281ms,快 2 倍——git 真工作地板);门 3 复核后入完成报告
+    2. create --terminal 同事务经 save.ts BEGIN IMMEDIATE 核实为一笔写,与两连调终态逐字段等价
+    3. mod 打开链 3 查并 1,props 下传形状不变;registerShellSession 单 callCli + hc label 保留
 
 <!-- spec 阶段落点修订(对 brief 决策 9 的落点细化,门 2 呈报):serve 传输命名管道 → 127.0.0.1 回环 TCP(mod 沙箱 net.connect 仅 TcpStream,宿主 connect.rs 核实);免旗标地板 22.13.0(官方文档核实);busy_timeout 2000 → 5000(import 持锁跨扫描)。ADR-0012 修订注已登记。 -->
 <!-- Phase 3(观测器切换)并入 T5 验收:callCli 三层使泵数据源自动切换,mod main.js 零改动 -->

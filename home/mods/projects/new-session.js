@@ -1,8 +1,8 @@
 // 新建会话菜单与开终端(T10;T25 起菜单改由 openOverlay 的 popup 弹层承载)。
 // 流程:菜单(一层 popup 弹层,数字键 1–9 直接选中)→ resolveSpace(T10 的 space-resolve.js)
 // → run("tab.new", {space, folder, argv}) → 唯一名反查新 tab 的 terminal
-// → J-014:立刻 CLI session create 建一条 shell 记录(agentId:null、state:live)
-//   + record claim 绑定 + hc label 贴 soloport.session=<id>;
+// → J-014:立刻 CLI session create --terminal 建一条 shell 记录(agentId:null、state:live,
+//   认领并入建记录同一事务,T6)+ hc label 贴 soloport.session=<id>;
 //   观测器首次识别到 agent 时 record set-agent 复用这条记录,不新建。
 //
 // T25 载体:openOverlay({ mod: "projects", kind: "popup", width, height, props: { menu: "agent", … } }),
@@ -107,20 +107,19 @@ async function loadProject(projectId) {
 }
 
 /**
- * 用途:J-014 的「建终端即建 shell 记录」:session create(--project,不带 --agent)
- * → record claim 写 terminalId → hc label 贴认领标签。
+ * 用途:J-014 的「建终端即建 shell 记录」:session create --project --terminal(不带 --agent;
+ * 认领并入建记录同一事务,T6,claim 两连调变一连调)→ hc label 贴认领标签。
  * 怎么用:新 tab 反查到 terminal 后立刻调用;贴标签失败只记日志,不影响记录与终端。
- * 出错时:create/claim 失败上抛(调用方提示「终端已打开但记录未登记」);贴标签失败吞掉。
+ * 出错时:create 失败上抛(调用方提示「终端已打开但记录未登记」);贴标签失败吞掉。
  */
 async function registerShellSession(projectId, terminal, worktree) {
-  const args = ["session", "create", "--project", projectId];
+  const args = ["session", "create", "--project", projectId, "--terminal", terminal];
   if (worktree) args.push("--worktree", worktree.path, "--branch", worktree.branch, "--base", worktree.base);
   const created = await callCli(args);
   const sessionId = created && created.session && typeof created.session.id === "string"
     ? created.session.id
     : "";
   if (sessionId === "") throw new Error("CLI 没有返回会话 id");
-  await callCli(["record", "claim", "--id", sessionId, "--terminal", terminal]);
   try {
     await hc(["label", terminal, `soloport.session=${sessionId}`]);
   } catch (error) {

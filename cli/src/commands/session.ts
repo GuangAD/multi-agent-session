@@ -51,9 +51,16 @@ defineCommand({
 defineCommand({
   group: 'session',
   action: 'create',
-  about: '建一条会话记录(不带 --agent 即 shell 会话)',
+  about: '建一条会话记录(不带 --agent 即 shell 会话;--terminal 建记录并在同一事务认领终端)',
   run: async (args) => {
-    const values = parseCommandArgs(args, ['project', 'agent', 'worktree', 'branch', 'base'])
+    const values = parseCommandArgs(args, [
+      'project',
+      'agent',
+      'worktree',
+      'branch',
+      'base',
+      'terminal'
+    ])
     const projectId = requireFlag(values, 'project')
     const agent = values['agent']
     const agentId = typeof agent === 'string' && agent !== '' ? agent : null
@@ -74,13 +81,22 @@ defineCommand({
             baseBranch: requireFlag(values, 'base')
           }
         : undefined
+    // --terminal(T6 复合命令):建记录并在同一事务认领终端,替代调用方 create+claim 两连调。
+    // 给了就必填(requireFlag:空串归 USAGE「缺少 --terminal」);hc 认领标签仍归调用方贴(宿主通道,CLI 够不到)
+    const terminal = values['terminal']
+    const claimTerminal = terminal !== undefined ? requireFlag(values, 'terminal') : undefined
 
-    const session = await updateStore(storePaths(), (store) =>
-      sessionRecords.create(
+    const session = await updateStore(storePaths(), (store) => {
+      const created = sessionRecords.create(
         store,
         worktree === undefined ? { projectId, agentId } : { projectId, agentId, worktree }
       )
-    )
+      // 同一事务内认领:created 还没落盘就写 terminalId,整库一次写回(无第二笔写)
+      if (claimTerminal !== undefined) {
+        sessionRecords.claim(store, { id: created.id, terminal: claimTerminal })
+      }
+      return created
+    })
     return { session }
   }
 })
