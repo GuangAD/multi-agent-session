@@ -27,3 +27,7 @@
 - 代价:`node:sqlite` experimental API 可能随 Node 版本变动,升级前须回归 store 层单模块。
 - 代价:新增常驻组件 serve,生命周期(自愈/握手/自退)验收不可省。
 - 代价:迁移一次性切换,迁移缺陷即数据缺陷,验收必须含迁移 fixture 回放与逐字段对拍。
+
+## 修订注
+
+- 2026-12-09:决策 2 的传输落点由「本机命名管道」修订为「127.0.0.1 回环 TCP(默认端口常量,`SOLOPORT_SERVE_PORT` 可覆盖)」:spec 阶段核实 mod 沙箱 `net.connect` 只实现 TcpStream(gpui-kit shell `connect.rs`),命名管道从 mod 不可达;herdr 已给全部 mod 授 `NetworkGrant::Unrestricted`,回环连接无需改 mod.json。隔离与回退语义不变。同日:决策 4 的版本地板细化为免实验旗标的 v22.13.0(官方文档核实;v22.5-v22.12 需旗标,由 `SQLITE_UNAVAILABLE` 兜底);busy_timeout 定 5000ms(设计稿 2000 不足以覆盖 import 持写锁跨扫描,与现文件锁等待上限对齐)。决策本身(常驻 serve + 一次性回退 + SQLite 换型)不变。
