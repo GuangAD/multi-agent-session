@@ -313,7 +313,7 @@ describe('--help 与注册表', () => {
     const captured = captureStreams()
     await expect(runCli(['--help'])).resolves.toBe(0)
 
-    // 期望值来源:spec.md「命令面」八组 + T1 完成标准 1
+    // 期望值来源:spec.md「命令面」八组 + T3 契约追加的 serve 组(T3 完成标准 1)
     const groups = [
       'project',
       'session',
@@ -322,7 +322,8 @@ describe('--help 与注册表', () => {
       'import',
       'resume',
       'worktree',
-      'settings'
+      'settings',
+      'serve'
     ]
     // 组行形状:恰好两个前导空格 + 组名 + 至少一个空格 + 说明(子命令行是四个前导空格,不会被当组行)
     const groupLines = captured.stdout.split('\n').filter((line) => /^ {2}\S/.test(line))

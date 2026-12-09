@@ -100,6 +100,9 @@ function failureOf(stderr: string): FailureEnvelope {
 function envFor(storePath: string, agentHome?: string): Record<string, string> {
   return {
     SOLOPORT_STORE: storePath,
+    // T3 起 CLI 收尾会按需拉起 serve:黑盒用例只验一次性路径,禁拉(否则 detached serve
+    // 占着 store 文件,临时目录清不掉,还会互抢 47813 端口)
+    SOLOPORT_NO_SERVE: '1',
     ...(agentHome === undefined ? {} : { SOLOPORT_AGENT_HOME: agentHome })
   }
 }

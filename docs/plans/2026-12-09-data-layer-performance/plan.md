@@ -22,7 +22,7 @@ Phase 3(观测器切换)不单独立任务:callCli 三层落地后泵的数据�
       主测层:模块内单测
       测试层:模块内单测 11 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
       挡谁:T3、T4、T5、T6
-- [ ] **T3 CLI serve 服务端与按需拉起**
+- [x] **T3 CLI serve 服务端与按需拉起**
       交付:`serve start` 常驻进程(回环 TCP/JSONL/握手/空闲自退),一次性命令收尾自动拉起
       主测层:模块间集成
       测试层:模块内单测 8 条 / 模块间集成 3 条 / E2E 0 条 / 人工 0 项
@@ -90,6 +90,20 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
     1. openDb(dbPath) 按路径缓存单连接,getOpenedDb 取用、closeDb 释放;migrateIfNeeded 在 main.ts 分发前已挂,T3 serve start 须同样先 openDb + migrateIfNeeded 再监听
     2. persistStore(db, store) 是唯一整库写回原语(DELETE+保序 INSERT);读侧一律走 loadStore 快照,不自拼 SELECT,归一语义才不会分叉
     3. settings 走 readSettings/writeSettings,SETTINGS_FILE 与库同目录;busy 超时按 STORE_LOCKED 出(文案兼容);迁移失败分类:constraint → 留档停重试,其余 → 可重跑
+
+- T3 CLI serve 服务端与按需拉起 | 完成 | commit 本提交(代码与本记账同一 commit)
+  - 实现者:subagent(worker) | 上下文 35% → 38%
+  - 测试层:模块内单测 13(serve 帧协议/握手/生命周期 9 含跨 chunk 守卫 + 拉起 4)/ 模块间集成 3(真进程端到端/杀进程回退/跨进程并发写)/ dispatch 既有 21 零回归 / 全量 128/128 / tsc 0 错 / cli/src eslint 0 errors
+  - 基线:ef2291bd
+  - 评审:reviewer(独立)轮次 1——Important 2 条已修(①帧逐 chunk 解码跨 chunk 多字节腐蚀→按字节攒帧+0x0A 切行+守卫用例+反向验证;②拉起缺 windowsHide 闪控制台窗),范围收窄复审通过(低档);Minor 3 条挂起(probeServe 无超时守卫回环理论风险、usage「九组」文案声明本块即、攒帧无上限为既有暴露面 P2)
+  - 豁免:契约步骤 4(执行核)与 6(并发半边)首版即绿,红态结构上不可构造,已如实记录
+  - 裁决:①入口回归修复——T2 把 runCli 关进 dbReady 分支,--help/未知组零输出退 0;T3 恢复用法层分发(库失败路径语义不变),controller 实测 --help 出 serve 组、未知组 USAGE 退 2;②协议裁定:hello 帧版本取 args[0](spec 帧字面缺口的最小补全),客户端必带 args:["<CLI 版本>"],不一致回 VERSION_MISMATCH 后服务进程退出;③契约 -k → vitest -t(工具语法);④flow.test 挂 SOLOPORT_NO_SERVE=1、vitest fileParallelism:false(两个测试文件构建同一 dist 并 spawn 真进程,并行互踩)
+  - 变更登记:spec 帧字面「hello 不带 version」被上述②细化;spec 覆盖矩阵 serve 8 行不变,新增守卫 1 行归 T3
+  - ⚠️ 归档:客户端不发换行可无限攒帧(既有暴露面 P2,回环本地客户端场景,挂起门 3)
+  - 结论:
+    1. 端口 47813/SOLOPORT_SERVE_PORT(CLI 侧 servePort() 同源;mod 侧钉 47813 字面量不读 env)、SERVE_VERSION='0.1.0' 随 package version 同步
+    2. 客户端时序:connect → hello(args 带期望版本)→ 同连接续发请求帧;应答按 id 匹配(同连接写回序非 FIFO);VERSION_MISMATCH 后端口即释放,直接回退一次性不要重连
+    3. 应答帧 ASCII 转义在 server.ts asciiEscape;ensureServe 已在 main.ts 收尾挂(serve 组与库失败路径不拉);冷却戳 serve-cooldown 10s;端口被占 exit 1 + stderr 一行 STORE_IO 封套
 
 <!-- spec 阶段落点修订(对 brief 决策 9 的落点细化,门 2 呈报):serve 传输命名管道 → 127.0.0.1 回环 TCP(mod 沙箱 net.connect 仅 TcpStream,宿主 connect.rs 核实);免旗标地板 22.13.0(官方文档核实);busy_timeout 2000 → 5000(import 持锁跨扫描)。ADR-0012 修订注已登记。 -->
 <!-- Phase 3(观测器切换)并入 T5 验收:callCli 三层使泵数据源自动切换,mod main.js 零改动 -->

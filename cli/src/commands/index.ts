@@ -1,5 +1,7 @@
 // 命令注册表与分发:argv 两级解析(组 + 动作)→ 查表 → 调用 → 包成封套。
 // 注册表是 --help 里子命令说明的唯一来源:defineCommand 收一个子命令,runCli 消费它。
+// 执行核 dispatchEnvelope(T3)是 runCli 与 serve(serve/server.ts)共用的「argv 进、封套出」锚点:
+// 一次性进程与常驻服务的封套一致性由同一函数在结构上保证(spec 模块契约 dispatchEnvelope 行)。
 
 import { parseArgs } from 'node:util'
 import type { ParseArgsOptionsConfig } from 'node:util'
@@ -8,20 +10,26 @@ import {
   EXIT_FAIL,
   EXIT_OK,
   EXIT_USAGE,
+  fail,
   isErrorCode,
+  ok,
   writeFailure,
   writeSuccess
 } from '../output.js'
-import type { ErrorCode } from '../output.js'
+import type { ErrorCode, Failure, Success } from '../output.js'
 import { COMMAND_GROUPS, isKnownCommandGroup, renderUsage } from '../usage.js'
 
 export interface CommandSpec {
   group: string
   action: string
   about: string
-  // 返回值即 Success.data;也可以直接返回 ok(...)/fail(...) 封套,runCli 认这两种形状
+  // 返回值即 Success.data;也可以直接返回 ok(...)/fail(...) 封套,执行核认这两种形状
   run: (args: string[]) => Promise<unknown>
 }
+
+// 执行核的出参封套(spec「JSON 封套」):成功形状写 stdout、失败形状写 stderr,
+// runCli 负责落流与退出码,serve 把它原样包进应答帧
+export type Envelope = Success | Failure
 
 const MIN_NODE_MAJOR = 22
 
@@ -147,35 +155,78 @@ function failWith(error: unknown, fallbackCode: ErrorCode, fallbackExit: number)
   return coded?.exitCode ?? fallbackExit
 }
 
-// 执行已解析的命令并把返回值包成封套;返回值即退出码。封套识别的边界:成功封套必须 ok:true 且带 data 字段,
+// 执行已解析的命令并把返回值包成封套,不落流。封套识别的边界:成功封套必须 ok:true 且带 data 字段,
 // 失败封套必须 ok:false 且 error 是对象。其余形状(普通数据恰好带 ok 字段)一律当普通数据,
 // 否则会吞数据、或把数据当成失败
-async function runCommand(spec: CommandSpec, args: string[]): Promise<number> {
+async function runSpec(spec: CommandSpec, args: string[]): Promise<Envelope> {
   try {
     const result = await spec.run(args)
 
     if (isRecord(result) && result.ok === false && isRecord(result.error)) {
       const error = result.error
       const code = isErrorCode(error.code) ? error.code : 'STORE_IO'
-      writeFailure(
+      return fail(
         code,
         typeof error.message === 'string' ? error.message : '处理函数返回了失败的封套',
         typeof error.detail === 'string' ? error.detail : undefined
       )
-      // 退出码与抛出同类码的错一致:用法类退 2,运行失败退 1
-      return exitCodeForCode(code)
     }
 
     if (isRecord(result) && result.ok === true && Object.hasOwn(result, 'data')) {
-      writeSuccess(result.data)
-      return EXIT_OK
+      return ok(result.data)
     }
 
-    writeSuccess(result)
-    return EXIT_OK
+    return ok(result)
   } catch (error) {
-    return failWith(error, 'STORE_IO', EXIT_FAIL)
+    const coded = asCodedFailure(error)
+    // 带 code 的错原样出封套,没给 detail 就是没原文;意外异常 STORE_IO + 堆栈,与一次性路径同规则
+    return fail(
+      coded?.code ?? 'STORE_IO',
+      messageOf(error),
+      coded ? coded.detail : stackOf(error)
+    )
   }
+}
+
+// 重建一次性路径的 argv 串(USAGE 封套的 detail 用):两级调用里 group/action/rest 拼回原样
+function argvText(group: string, action: string | undefined, rest: string[]): string {
+  return [group, ...(action === undefined ? [] : [action]), ...rest].join(' ')
+}
+
+// 执行核(spec 模块契约 dispatchEnvelope 行):argv 进、封套出,runCli 与 serve 共用。
+// 查注册表 → spec.run → 成功 ok(data)/失败按错误码映射,规则与旧 runCommand 一致;
+// 未知 group/action → USAGE 封套,意外异常 → STORE_IO 封套(堆栈进 detail)
+export async function dispatchEnvelope(
+  group: string,
+  action: string | undefined,
+  rest: string[]
+): Promise<Envelope> {
+  if (!isKnownCommandGroup(group)) {
+    return fail('USAGE', `未知命令组:${group}`, `argv: ${argvText(group, action, rest)}`)
+  }
+
+  if (action === undefined) {
+    return fail('USAGE', `缺少动作:${group} 组需要 <action>,--help 查看`)
+  }
+
+  // 单命令组可省略 action(2026-12-04 裁决):spec 命令面的 scan/import/resume 组只有一个子命令,
+  // 调用串就是 `scan --project <路径> --agent <id>`(第二令牌是 flag,不是 action)。守卫三条件缺一不可:
+  // 组已登记、action 以 '-' 开头、组内恰有一个注册命令;任一不满足就落回两级分发
+  // (registry 查不到 '组 --xxx' 照样 USAGE)
+  if (action.startsWith('-')) {
+    const groupCommands = [...registry.values()].filter((entry) => entry.group === group)
+    const sole = groupCommands[0]
+    if (groupCommands.length === 1 && sole !== undefined) {
+      return await runSpec(sole, [action, ...rest])
+    }
+  }
+
+  const command = registry.get(commandKey(group, action))
+  if (command === undefined) {
+    return fail('USAGE', `未知子命令:${group} ${action}`, `argv: ${argvText(group, action, rest)}`)
+  }
+
+  return await runSpec(command, rest)
 }
 
 export async function runCli(argv: string[]): Promise<number> {
@@ -193,38 +244,19 @@ export async function runCli(argv: string[]): Promise<number> {
     return EXIT_OK
   }
 
+  let envelope: Envelope
   if (group === undefined) {
-    writeFailure('USAGE', '缺少命令,--help 查看八组命令')
-    return EXIT_USAGE
+    envelope = fail('USAGE', '缺少命令,--help 查看九组命令')
+  } else {
+    envelope = await dispatchEnvelope(group, action, rest)
   }
 
-  if (!isKnownCommandGroup(group)) {
-    writeFailure('USAGE', `未知命令组:${group}`, `argv: ${argv.join(' ')}`)
-    return EXIT_USAGE
+  // 封套落流:成功 → stdout 一行,失败 → stderr 一行;退出码与码一一对应(用法类 2、其余 1),
+  // 与抛错路径共用同一映射
+  if (envelope.ok) {
+    writeSuccess(envelope.data)
+    return EXIT_OK
   }
-
-  if (action === undefined) {
-    writeFailure('USAGE', `缺少动作:${group} 组需要 <action>,--help 查看`)
-    return EXIT_USAGE
-  }
-
-  // 单命令组可省略 action(2026-12-04 裁决):spec 命令面的 scan/import/resume 组只有一个子命令,
-  // 调用串就是 `scan --project <路径> --agent <id>`(第二令牌是 flag,不是 action)。守卫三条件缺一不可:
-  // 组已登记、argv[1] 以 '-' 开头、组内恰有一个注册命令;任一不满足就落回两级分发
-  // (registry 查不到 '组 --xxx' 照样 USAGE)。argv[1] 缺失仍走上面的「缺少动作」,T1 守卫不破
-  if (action.startsWith('-')) {
-    const groupCommands = [...registry.values()].filter((entry) => entry.group === group)
-    const sole = groupCommands[0]
-    if (groupCommands.length === 1 && sole !== undefined) {
-      return await runCommand(sole, [action, ...rest])
-    }
-  }
-
-  const command = registry.get(commandKey(group, action))
-  if (command === undefined) {
-    writeFailure('USAGE', `未知子命令:${group} ${action}`, `argv: ${argv.join(' ')}`)
-    return EXIT_USAGE
-  }
-
-  return await runCommand(command, rest)
+  writeFailure(envelope.error.code, envelope.error.message, envelope.error.detail)
+  return exitCodeForCode(envelope.error.code)
 }
