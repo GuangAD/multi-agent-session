@@ -122,3 +122,9 @@
 - 状态:有效 · 2026-12-08 · 来源:用户裁决(输入层已含名称与分支,确认层信息冗余)
 - 判断:项目菜单「建 worktree 会话…」直接进输入层;`startWorktreeFlow` 里的 `worktree is-root` CLI 复核保留(菜单显示条件是行模型缓存的 isRepoRoot,可能过期)。confirm-dialogs 的 createWorktree action、文案常量与确认框函数已删;破坏性拦截(分支占用、脏改动)由 CLI 侧既有规则承担。
 - 波及:将来任何「确认层」回归须先推翻本条。
+
+## J-021 设置不入库,保持独立 JSON 文件
+
+- 状态:有效 · 2026-12-09 · 来源:`docs/plans/2026-12-09-data-layer-performance/brief.md` 第 5 节
+- 判断:记录存储换 SQLite 时,settings 不随之入库,保持独立 JSON 文件(与库同目录);理由:配置型小状态、读写极低频、与「记录」性质不同,独立文件便于查看与备份。后续新增设置项一律沿用独立 JSON,不进库
+- 波及:CLI 的 settings 组命令、迁移(设置对象从旧 JSON 拆出搬运);升格 ADR-0012 第 1 条
