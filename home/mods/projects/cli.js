@@ -1,4 +1,7 @@
-// projects.callCli:mod 侧调 CLI 的唯一入口(spec.md 模块契约)。
+// projects.callCli:mod 侧调 CLI 的唯一入口(spec.md 模块契约),三层:serve → 一次性 → 抛错。
+// serve 层走回环 TCP 帧协议(T3 交付;协议常量与 cli/src/serve/server.ts 两侧钉同一值,改动必须
+// 两侧同步,两处文件头互指)。serve 不可用(未起/崩溃/版本不匹配/端口被占/超时/帧损坏)整体
+// 静默转一次性子进程(原实现原样保留),不新增用户可见错误;两层全败才抛错,错误形状不变。
 // T9~T12/T16/T17 一律经这里调用,不在各自文件里再解析 CLI 路径(2026-12-03 评审裁定)。
 //
 // 路径解析按序探测两个候选,找到即缓存;失败不缓存,下一轮重试(便于用户后来补装):
@@ -7,11 +10,29 @@
 //   2) <appHome()>/cli/dist/main.js    —— CLI JS 拷进 herdr home 的布局。
 // 存在性用 readTextFile(path) === null 判定(缺文件),只探测不解析内容。
 //
-// mod 纪律:QuickJS 沙箱无 node:path,路径用字符串拼接;无顶层 await;本文件不持有 cx、不起定时器。
+// mod 纪律:QuickJS 沙箱无 node:path,路径用字符串拼接;无顶层 await;本文件不持有 cx、不起定时器
+// (serve 超时不用 setTimeout,读循环按截止时刻检查);拉起 serve 归 CLI 一次性收尾,mod 不拉。
 
 import { appHome, exec, readTextFile } from "herdr";
+import net from "net";
 
 const CLI_CANDIDATES = ["../cli/dist/main.js", "cli/dist/main.js"];
+
+// serve 客户端协议常量(spec.md「数据结构」serve 协议/端口节;与 cli/src/serve/server.ts 钉同一值,
+// 改动必须两侧同步:SERVE_PORT ↔ SERVE_PORT、EXPECTED_SERVE_VERSION ↔ SERVE_VERSION——后者随
+// cli/package.json version 同步改,两侧互指;SOLOPORT_SERVE_PORT 是 CLI 侧测试隔离用 env,mod 不读)
+const SERVE_HOST = "127.0.0.1";
+const SERVE_PORT = 47813;
+const EXPECTED_SERVE_VERSION = "0.1.0";
+// 分级超时(serve 不感知客户端超时,僵死防线归本文件):connect/hello 各 300ms,
+// 请求 5000ms 覆盖 worktree create 一类 git 慢命令
+const CONNECT_TIMEOUT_MS = 300;
+const HELLO_TIMEOUT_MS = 300;
+const REQUEST_TIMEOUT_MS = 5000;
+// 单命令组的 serve method 必须写全两级(cli/src/commands 各 defineCommand 的注册名:scan→list、
+// import→run、resume→build):mod 调用方 argv 走省略 action 形态(["scan","--project",…]),
+// 这里换算回全名才与一次性路径同语义,服务端不会从帧里替我们补 action
+const SOLE_GROUP_ACTIONS = { scan: "list", import: "run", resume: "build" };
 
 // OSC app 归一表(C1 修复轮裁决):herdr 的 OSC app 上报串是「程序识别名」,不是本应用 CLI 插件 id。
 // 出厂 programs.json 的 match 字段(.reference/herdr-app-0.1.17/defaults/programs.json):
@@ -89,12 +110,142 @@ function snippet(text) {
   return line.slice(0, 200);
 }
 
+// ---------------------------------------------------------------------------
+// serve 客户端(T4):单请求单连接(connect → hello 校版本 → 请求帧 → 应答帧 → close)。
+// 帧形状/握手时序/转义以 cli/src/serve/server.ts 为准:应答帧一律 ASCII(服务端 \uXXXX 转义),
+// 按字节拼串后 JSON.parse;帧边界 \n;请求方向不要求转义。VERSION_MISMATCH 应答冲刷后 serve
+// 进程即退、端口释放,收到即转一次性路径,不重试连接;同一连接握手通过后可直接续发请求帧。
+// ---------------------------------------------------------------------------
+
+// 请求 id 计数器:单请求单连接,服务端原样回显 id,自增只为每笔请求对得上自己的应答帧
+let serveRequestId = 0;
+
+// TextDecoder 惰性单例(沙箱解码能力未证实,先探测再用;decode 默认非流式,共享安全)
+let serveTextDecoder = null;
+
+/** 应答帧字节 → 文本:服务端保证帧内全 ASCII(0x80 以上已转义),按字节拼串无损;
+ * TextDecoder 可用则优先,不可用(沙箱解码能力未证实)退回分批 String.fromCharCode。 */
+function bytesToText(chunk) {
+  if (typeof TextDecoder === "function") {
+    if (serveTextDecoder === null) serveTextDecoder = new TextDecoder();
+    return serveTextDecoder.decode(chunk);
+  }
+  let text = "";
+  for (let at = 0; at < chunk.length; at += 4096) {
+    text += String.fromCharCode.apply(null, chunk.subarray(at, at + 4096));
+  }
+  return text;
+}
+
+/** 读到一帧完整行(至 \n);截至时刻未得完整行即放弃并抛内部错。socket.read 是 pull 模式无短超时,
+ * 截止检查只能落在两次 read 之间;完全静默的对端由宿主侧 socket I/O 超时兜底,不会永久挂起。 */
+async function serveReadLine(socket, deadline, state) {
+  for (;;) {
+    const newlineAt = state.pending.indexOf("\n");
+    if (newlineAt !== -1) {
+      const line = state.pending.slice(0, newlineAt);
+      state.pending = state.pending.slice(newlineAt + 1);
+      return line;
+    }
+    if (Date.now() > deadline) {
+      throw new Error("serve 应答超时:截止时刻未得完整帧");
+    }
+    const chunk = await socket.read(64 * 1024);
+    if (chunk === null) {
+      throw new Error("serve 连接已断(EOF)");
+    }
+    state.pending += bytesToText(chunk);
+  }
+}
+
+/** 应答行 → 封套;坏 JSON 或形状不对(ok 非 true/false、失败缺 code/message)→ null(帧损坏)。 */
+function parseServeEnvelope(line) {
+  const parsed = tryParse(line);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  if (parsed.ok !== true && parsed.ok !== false) return null;
+  if (parsed.ok === false) {
+    const error = parsed.error;
+    if (
+      error === null ||
+      typeof error !== "object" ||
+      typeof error.code !== "string" ||
+      typeof error.message !== "string"
+    ) {
+      return null;
+    }
+  }
+  return parsed;
+}
+
 /**
- * mod 侧调 CLI 的唯一入口:把 argv 交给机器上的 node 跑 cli/dist/main.js,解 JSON 封套。
- * 成功返回封套里的 data;exec 失败或封套 ok:false 都抛带 code/message/detail 的错,
- * 调用方按 code 出中文提示(cliErrorText),不吞。
+ * 单次 serve 请求:连接 → hello 握手校版本 → 请求帧 → 应答帧 → 关闭,应答封套原样返回
+ * (ok:true 带 data / ok:false 带 error,与一次性进程 stdout/stderr 封套同形)。
+ * 任何传输层失败(连接拒绝/超时/EOF/版本不匹配/帧损坏/id 不符)抛内部错,由 tryServeCall 吞掉;
+ * argv 不足两级构不成 method 时同样抛(--help 一类用法层调用本就只能走一次性进程)。
+ */
+async function serveCall(args) {
+  const group = args[0];
+  const soleAction = typeof group === "string" ? SOLE_GROUP_ACTIONS[group] : undefined;
+  const action = soleAction !== undefined ? soleAction : args[1];
+  if (typeof group !== "string" || typeof action !== "string") {
+    throw new Error("argv 不足两级,构不成 serve method");
+  }
+  const method = `${group} ${action}`;
+  const rest = soleAction !== undefined ? args.slice(1) : args.slice(2);
+  const requestId = serveRequestId;
+  serveRequestId += 1;
+
+  const connectDeadline = Date.now() + CONNECT_TIMEOUT_MS;
+  const socket = await net.connect(SERVE_HOST, SERVE_PORT);
+  try {
+    if (Date.now() > connectDeadline) {
+      throw new Error("serve 连接超时");
+    }
+    const state = { pending: "" };
+    await socket.write(`${JSON.stringify({ id: requestId, method: "hello", args: [EXPECTED_SERVE_VERSION] })}\n`);
+    const hello = parseServeEnvelope(await serveReadLine(socket, Date.now() + HELLO_TIMEOUT_MS, state));
+    if (hello === null || hello.id !== requestId) {
+      throw new Error("serve 握手帧损坏");
+    }
+    const version = hello.data !== null && typeof hello.data === "object" ? hello.data.version : undefined;
+    if (hello.ok !== true || version !== EXPECTED_SERVE_VERSION) {
+      // VERSION_MISMATCH(或应答版本对不上):服务端已拒服并退场,直接转一次性,不重试连接
+      throw new Error("serve 版本不匹配");
+    }
+    await socket.write(`${JSON.stringify({ id: requestId, method, args: rest })}\n`);
+    const envelope = parseServeEnvelope(await serveReadLine(socket, Date.now() + REQUEST_TIMEOUT_MS, state));
+    if (envelope === null || envelope.id !== requestId) {
+      throw new Error("serve 应答帧损坏");
+    }
+    return envelope;
+  } finally {
+    // 异常路径一并关,不留连接
+    socket.close();
+  }
+}
+
+/** serveCall 的静默外壳:传输层内部错一律吞掉换 null,callCli 据此转一次性路径;错误不外泄。 */
+async function tryServeCall(args) {
+  try {
+    return await serveCall(args);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * mod 侧调 CLI 的唯一入口,三层:serve → 一次性 → 抛错。先走 serveCall(常驻,单次 5-20ms),
+ * 传输层任何失败静默转一次性路径(serveCall 返回 null 才回退;serve 的业务失败封套 ok:false
+ * 与一次性路径同形上抛,不回退重跑——写命令回退会双执行)。一次性路径:把 argv 交给机器上的
+ * node 跑 cli/dist/main.js,解 JSON 封套。成功返回封套里的 data;exec 失败或封套 ok:false 都
+ * 抛带 code/message/detail 的错,调用方按 code 出中文提示(cliErrorText),不吞。
  */
 export async function callCli(args, opts) {
+  const envelope = await tryServeCall(args);
+  if (envelope !== null) {
+    if (envelope.ok === true) return envelope.data;
+    throw cliError(envelope.error.code, envelope.error.message, envelope.error.detail);
+  }
   const cliMain = await resolveCliMain();
   if (cliMain === null) {
     throw cliError("CLI_NOT_FOUND", "找不到随包 CLI(cli/dist/main.js):需要机器上有 Node ≥ 22 且随包 CLI 完整");

@@ -27,7 +27,7 @@ Phase 3(观测器切换)不单独立任务:callCli 三层落地后泵的数据�
       主测层:模块间集成
       测试层:模块内单测 8 条 / 模块间集成 3 条 / E2E 0 条 / 人工 0 项
       挡谁:T4、T5
-- [ ] **T4 mod callCli 三层接线**
+- [x] **T4 mod callCli 三层接线**
       交付:callCli 优先走 serve,失败自动回退一次性进程,调用方零改动
       主测层:人工测试
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 3 项(check 双份 + serve 优先冒烟 + 僵死超时不挂起)
@@ -104,6 +104,20 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
     1. 端口 47813/SOLOPORT_SERVE_PORT(CLI 侧 servePort() 同源;mod 侧钉 47813 字面量不读 env)、SERVE_VERSION='0.1.0' 随 package version 同步
     2. 客户端时序:connect → hello(args 带期望版本)→ 同连接续发请求帧;应答按 id 匹配(同连接写回序非 FIFO);VERSION_MISMATCH 后端口即释放,直接回退一次性不要重连
     3. 应答帧 ASCII 转义在 server.ts asciiEscape;ensureServe 已在 main.ts 收尾挂(serve 组与库失败路径不拉);冷却戳 serve-cooldown 10s;端口被占 exit 1 + stderr 一行 STORE_IO 封套
+
+- T4 mod callCli 三层接线 | 完成 | commit 本提交(代码与本记账同一 commit)
+  - 实现者:subagent(worker) | 上下文 38% → 40%
+  - 测试层:模块内单测 0(沙箱无测试基建,豁免预登记)/ scratch harness 11/11 场景(真 serve 47999 端口隔离 + 4 种假 serve;验证证据不入库)/ 全量 128/128 不回归 / node --check 过 / herdr-app check 双份过 / 安装目录 cmp 一致 / 人工 3 项待用户(门 3)
+  - 基线:6d7ea01e
+  - 评审:reviewer(独立)——通过,0 Critical/0 Important;Minor 5 条挂起门 3(①connect 挂起不受 300ms 截止,硬地板宿主 I/O 30s;②opts.cwd 在 serve 路径被忽略,未来调用方两路分叉;③单命令组加第二条命令时 serve 路径 argv[1] 错派发,版本钉兜底;④报告行数笔误;⑤tryServeCall 注释措辞)
+  - 豁免:无自动化测试(沙箱约束;协议层已在 T3 128 条覆盖,本任务 scratch harness 补接线层)
+  - 裁决:①完全静默僵死 serve 的回退硬地板是宿主 net.rs I/O 超时 30s(harness 实测 30164ms 有界回退不永久挂起)——brief 第三期 6「不永久挂起」成立,门 3 僵死手感预期 ~30s 非 5s;②ok:false 业务封套同形上抛不回退(防写命令双执行,controller 确认);③慢写命令超时回退重跑由 CLI 既有占用检查兜底(brief 约束 5),T6 文案路径留意
+  - 变更登记:新增 SOLE_GROUP_ACTIONS 常量(scan→list/import→run/resume→build,CLI 改注册名必须同步,注释已互指);接口形状无变化
+  - ⚠️ 归档:无新增
+  - 结论:
+    1. serveCall 十类传输层失败全部静默回退一次性;ok:false 业务封套不回退——回退只发生在命令必未执行过的场景,唯一例外慢写超时(占用检查兜底)
+    2. mod 不拉 serve(CLI 收尾 ensureServe 已挂);T5 注意完全静默僵死时泵单笔最坏 ~30s,会拖慢一轮观测
+    3. T6 写命令(worktree overview 只读/create --terminal 写)经 serveCall:业务失败封套同形上抛,结果信号语义不受回退影响
 
 <!-- spec 阶段落点修订(对 brief 决策 9 的落点细化,门 2 呈报):serve 传输命名管道 → 127.0.0.1 回环 TCP(mod 沙箱 net.connect 仅 TcpStream,宿主 connect.rs 核实);免旗标地板 22.13.0(官方文档核实);busy_timeout 2000 → 5000(import 持锁跨扫描)。ADR-0012 修订注已登记。 -->
 <!-- Phase 3(观测器切换)并入 T5 验收:callCli 三层使泵数据源自动切换,mod main.js 零改动 -->
