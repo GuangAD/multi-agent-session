@@ -46,7 +46,7 @@ import {
 /** T17 controller 写出的新建会话信号键;这里只读,靠 at 变化去重。 */
 const NEW_SESSION_KEY = "projects.newSession";
 
-/** worktree 流程信号键(菜单写 open、输入层写 create;主副本泵消费,J-019)。 */
+/** worktree 流程信号键(菜单写 open、输入层写 create、主侧任务收尾写 result;open/create 由主副本泵消费,result 只给弹层 render 读,T1)。 */
 const WORKTREE_SIGNAL_KEY = "projects.worktreeSignal";
 /** 会话启动信号键(agent 菜单写;本 mod 主副本泵消费后跑 openNewSession,J-019)。 */
 const SESSION_START_KEY = "projects.sessionStartSignal";
@@ -494,7 +494,8 @@ export default class ProjectsSidebar extends View {
   /**
    * 消费 worktree 流程信号(J-019:弹层副本里 exec 挂死,菜单/输入层只写信号,这里在主副本执行):
    * action "open" → 主侧跑 startWorktreeFlow(is-root 复核 + 预取 + 弹输入层);
-   * action "create" → 主侧任务跑 runWorktreeCreate(建 worktree + 开会话)。
+   * action "create" → 主侧任务跑 runWorktreeCreate(建 worktree + 开会话,载荷带 at 供收尾回传);
+   * action "result" → 直接跳过(T1:结果信号只给弹层 render 读,不 spawn、不更新 worktreeAt)。
    * 同一个 at 只消费一次(shared 持久化,重启不重放)。
    * @param {import("gpui-kit").Context} cx 泵给的 Context(create 的任务从它 spawn)
    */
@@ -503,6 +504,7 @@ export default class ProjectsSidebar extends View {
     const signal = validNewSessionSignal(raw);
     if (signal === null || signal.at === this.worktreeAt) return;
     const payload = /** @type {any} */ (raw);
+    if (payload.action === "result") return; // T1 结果信号:不 spawn、不更新 worktreeAt,弹层自己消费
     this.worktreeAt = signal.at;
     if (payload.action === "create") {
       cx.spawn(async (acx) => {
@@ -511,7 +513,8 @@ export default class ProjectsSidebar extends View {
           path: typeof payload.path === "string" ? payload.path : "",
           spaceId: typeof payload.spaceId === "string" ? payload.spaceId : null,
           name: typeof payload.name === "string" ? payload.name : "",
-          base: typeof payload.base === "string" ? payload.base : ""
+          base: typeof payload.base === "string" ? payload.base : "",
+          at: signal.at
         }, acx);
       }, { owner: null });
       return;

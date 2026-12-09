@@ -53,7 +53,29 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
 
 ## 开发记录
 
-- 开工前接口预检 | 待 T1 开工前填写
+- 开工前接口预检 | 通过(2026-12-09,BASE 81acdb8a,上下文 28%)
+  - openDb | T2 生产 → T3 消费(serve 启动钩子) | 名称/签名/落点(store/db.ts)三方一致
+  - dispatchEnvelope | T3 内重构 → serve 与 runCli 共用 | 落点(commands/index.ts)一致,封套规则同现 runCommand
+  - TCP 端点与帧协议 | T3 生产 → T4 消费 | 127.0.0.1:47813、帧形状、ASCII 转义:T3/T4 契约与 spec 数据结构三方逐字一致(SERVE_PORT 统一后)
+  - callCli | T4 改造 → T5/T6 与既有调用方消费 | 签名与错误形状不变,调用方零改动
+  - worktree overview / session create --terminal | T6 生产 → mod 三文件消费 | 出参形状与 spec 模块契约一致
+  - result 载荷 | T1 内生产消费(推广属后续) | 与 spec 数据结构节逐字一致
+  - 文件落点归属 | cli.js 由 T2(错误表一行)与 T4(callCli 机制)先后修改,无越界冲突
+  - 测试命令 | T1 无测试基座(人工,豁免预登记);T2/T3/T6 测试文件均有落点,-k 模式与 Expected 条数可解析,无跨任务共享测试模块
+
+- T1 结果回传与「创建中」态 | 完成 | commit 本提交(代码与本记账同一 commit)
+  - 实现者:subagent(worker) | 上下文 28% → 30%
+  - 测试层:模块内单测 0(豁免,预登记:mod 沙箱无测试基建) | node --check 双文件过 | herdr-app check 仓库版/安装版双过(controller 复跑核实) | 拷贝 cmp 逐字节一致 | CLI 全量 102/102 绿(controller 复跑,确认无波及) | 人工 6 项待用户(门 3)
+  - 基线:81acdb8a
+  - 评审:reviewer(独立)——Important 1 条已闭合(契约步骤 7 的开发记录回填属 controller 记账义务,本块即闭合);Minor 2 条挂起待门 3 汇总(①busy 无超时出口,Esc 唯一出路,brief 高风险表已处置;②文件头注释「Esc 强关只由 toast 报告」对成功场景措辞不准)
+  - 豁免:TDD 豁免(预登记);is-root 回归以「改造前必失败」做反向验证(7f359bc4 diff 核实,reviewer 独立复核成立)
+  - 裁决:①main.js 载荷补 at: signal.at——契约骨架 reqAt=payload.at 的必要前提,不变量落点;②文件头流程注释与两函数 JSDoc 同步改写(旧注释描述 7f359bc4 前的已删流程)
+  - 变更登记:tasks/T1.md 开发步骤 7 归属勘误——开发记录回填由 controller 在记账时执行(implementer 纪律 3 禁改 plan.md,契约措辞缺陷,评审 Important 的根因)
+  - ⚠️ 归档:①「创建中」弹层收尾依赖 setShared 全副本重渲语义 → 门 3 人工清单第 2 项单列观察;②成功路径 render 期间 closeOverlay 宿主容忍性 → 同上;③check 双跑与 cmp 已由 controller 复跑核实闭合
+  - 结论:
+    1. result 信号与 create 同键覆盖写,宿主 setShared 的「全副本重渲」就是弹层收尾通知;后续推广复用「reqAt 匹配 + submittedAt 防同帧重复」形状
+    2. 快泵 at 去重 + result 不更新 worktreeAt 组合后,新 create 的 at 必大于旧 result 的 at,无需世代号
+    3. herdr-app check 拦不住运行期信号闭环,弹层改动真机清单不可省
 
 <!-- spec 阶段落点修订(对 brief 决策 9 的落点细化,门 2 呈报):serve 传输命名管道 → 127.0.0.1 回环 TCP(mod 沙箱 net.connect 仅 TcpStream,宿主 connect.rs 核实);免旗标地板 22.13.0(官方文档核实);busy_timeout 2000 → 5000(import 持锁跨扫描)。ADR-0012 修订注已登记。 -->
 <!-- Phase 3(观测器切换)并入 T5 验收:callCli 三层使泵数据源自动切换,mod main.js 零改动 -->

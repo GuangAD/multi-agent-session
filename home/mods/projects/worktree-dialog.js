@@ -1,10 +1,11 @@
 // 建 worktree 会话的名称输入(T12 契约开发步骤 3;T25 起改由 openOverlay 的 dialog 弹层承载)。
-// 流程:菜单「建 worktree 会话…」→ confirm(确认后才动手)→ 确认那层的任务里先 worktree is-root
-// 再 openOverlay 出本弹层 → 填名称 / 起点分支 → 提交 → 「创建中…」禁用按钮、不阻塞侧栏
-// → worktree create → tab.new 到该 worktree 目录 → session create --worktree --branch --base
+// 流程(T1 起双向闭环):菜单「建 worktree 会话…」→ open 信号 → 主侧 startWorktreeFlow
+// (worktree is-root 复核 + 预取)→ openOverlay 出本弹层 → 填名称 / 起点分支
 // (起点分支必填:CLI 的 --worktree 分支要求 --base,见修复轮 1 的 C2)
-// (shell 记录,agentId 为空)→ record claim + 贴 soloport.session 标签(T11 的认领链)
-// → 结束关弹层 + toast。
+// → 提交写 create 信号(reqAt=at)、弹层保持打开进「创建中…」禁用按钮、不阻塞侧栏
+// → 主侧 runWorktreeCreate(is-root 再复核 → worktree create)→ 弹 agent 菜单(选中后经
+// projects.sessionStartSignal 建 worktree 会话记录)+ 收尾写 result 信号
+// → 本弹层读 result 收尾:成功关弹层,失败错误常驻可改可重试;Esc 强关后只由 toast 报告。
 //
 // T25 载体:openOverlay({ mod: "projects", kind: "dialog", width: 460, height: 340,
 //   props: { dialog: "worktree", projectId, path, spaceId, worktrees, branches } }),
@@ -17,7 +18,7 @@
 // 无顶层 await、run() 恒返回 null;记录只经 ./cli.js 的 callCli 写;不读写 agent 存储、不自己存 JSON。
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Popup } from "gpui-base";
-import { checking, closeOverlay, notify, openOverlay, setShared, theme } from "herdr";
+import { checking, closeOverlay, notify, openOverlay, setShared, shared, theme } from "herdr";
 import { callCli, cliErrorText } from "./cli.js";
 import { openAgentMenu } from "./new-session.js";
 
@@ -27,7 +28,7 @@ const DIALOG_HEIGHT = 340;
 /** 分支下拉(同 herdr 设置字体选择):内容宽同输入区,可见高 150,超出滚动。 */
 const BRANCH_LIST_W = 424;
 const BRANCH_LIST_H = 150;
-/** create 信号的 shared 键(主副本泵消费,J-019;载荷 {action, projectId, path, spaceId, name, base, at})。 */
+/** worktree 流程信号的 shared 键(弹层写 create、主侧任务收尾写 result;create 由主副本泵消费、result 只给本弹层 render 读,T1 双向闭环)。 */
 const WORKTREE_SIGNAL_KEY = "projects.worktreeSignal";
 
 /**
@@ -130,8 +131,9 @@ function closeSelf(state) {
 
 /**
  * 提交:名称非空、分支没被占用才动手。J-019:输入层是弹层副本,提交后的 CLI 流程(exec)
- * 在副本任务里挂死——校验通过即写 create 信号交主副本泵执行,弹层即刻关闭;
- * 结果(成功/失败)由主侧 notify 全局 toast 报告,不依赖本弹层存活。
+ * 只能由主副本执行——校验通过即写 create 信号(reqAt=at)交主副本泵,弹层不关、置 busy
+ * 进「创建中…」;收尾(T1)由 renderDialog 开头的 consumeResultIfMine 读 result 信号:
+ * 成功关层、失败错误常驻可改可重试。
  * @param {any} state
  * @param {import("gpui-kit").Context} cx 事件处理器的 Context(只在本函数内用)
  */
@@ -153,6 +155,10 @@ function submit(state, cx) {
     cx.notify();
     return;
   }
+  const at = Date.now();
+  state.submittedAt = at; // 记本次提交时间戳:render 只认 reqAt 匹配的 result 信号
+  state.busy = true;
+  state.error = null;
   setShared(WORKTREE_SIGNAL_KEY, {
     action: "create",
     projectId: state.projectId,
@@ -160,25 +166,50 @@ function submit(state, cx) {
     spaceId: state.spaceId,
     name,
     base: state.base.trim(),
-    at: Date.now()
+    at
   });
-  closeSelf(state);
+  cx.notify(); // 不关弹层:保持打开进「创建中…」,收尾交给 consumeResultIfMine(T1)
 }
 /**
+ * 用途:render 期间纯读结果信号(reqAt 匹配自己才认);成功关层、失败恢复可改可重试(T1)。
+ * 怎么用:renderDialog 开头调用;shared() 是内存快照读,弹层副本安全(J-019);setShared
+ * 会让所有副本同步重渲,主侧任务收尾写 result 的那一帧本函数必然被调到。
+ * 出错时:信号缺失/不匹配 → 无动作,维持「创建中」;Esc 强关后本层已被宿主销毁,不再 render。
+ * @param {any} state createWorktreeDialog 建的状态
+ */
+function consumeResultIfMine(state) {
+  const s = /** @type {any} */ (shared(WORKTREE_SIGNAL_KEY));
+  if (!s || s.action !== "result" || s.reqAt !== state.submittedAt) return;
+  if (s.ok) {
+    closeSelf(state); // 成功即关(agent 菜单主侧已弹)
+    return;
+  }
+  state.busy = false; // 失败:错误常驻、可改可重试
+  state.error = s.message || "创建失败";
+  state.submittedAt = null; // 防同一帧重复消费
+}
+
 /**
  * 真正建 worktree 目录与分支(create 信号的执行体,由主副本泵 spawn 调用,J-019):
  * is-root 再判一次(打开输入层之后仓库可能已变)→ worktree create → 弹 agent 菜单
  * (worktree 上下文随菜单带出;用户选中后经 projects.sessionStartSignal 回主侧
- * openNewSession 开终端、建 worktree 会话记录)。弹层里手选「Esc」时目录留存、无会话记录。
- * 出错时:不抛;失败 toast 中文(已建目录写在正文里,便于收尾)。
- * @param {{projectId: string, path: string, spaceId: string | null, name: string, base: string}} payload create 信号载荷
+ * openNewSession 开终端、建 worktree 会话记录)。弹层里手选「Esc」时目录留存、无会话记录,
+ * 结果由 toast 兜底报告。
+ * 收尾(T1):finally 写 result 信号(reqAt=提交时 at)交弹层 render 读——成功弹层自己关,
+ * 失败错误常驻弹层内可改可重试;失败 toast 保留,两类收尾互不依赖。
+ * 出错时:不抛;失败 toast 中文(已建目录写在正文里,便于收尾),result.ok=false。
+ * @param {{projectId: string, path: string, spaceId: string | null, name: string, base: string, at: number}} payload create 信号载荷(at 即提交时间戳,收尾作 reqAt 回传)
  * @param {import("gpui-kit").AsyncContext} cx
  */
 export async function runWorktreeCreate(payload, cx) {
   const name = payload.name;
   const base = payload.base;
+  const reqAt = payload.at; // T1:提交时载荷的 at,收尾作 reqAt 回传(弹层按键匹配)
   let folder = "";
+  let ok = false;
+  let message = "";
   try {
+    const root = await callCli(["worktree", "is-root", "--project", payload.projectId]); // 回归修复:此行被 7f359bc4 误删
     if (root?.isRoot !== true) {
       throw Object.assign(new Error("项目目录不是 git 仓库根,无法建工作副本"), { code: "WORKTREE_NOT_ROOT" });
     }
@@ -202,10 +233,21 @@ export async function runWorktreeCreate(payload, cx) {
       path: folder,
       worktree: { path: folder, branch, base }
     });
-
+    ok = true;
   } catch (error) {
+    message = errorText(error);
     const tail = folder !== "" ? `;工作副本已建在 ${folder}` : "";
-    notify({ title: "建 worktree 会话失败", body: `${errorText(error)}${tail}`, level: "error" });
+    notify({ title: "建 worktree 会话失败", body: `${message}${tail}`, level: "error" });
+  } finally {
+    // 结果回传(T1):同键覆盖 create 信号;快泵对 result 直接跳过,只有弹层 render 读它收尾。
+    setShared(WORKTREE_SIGNAL_KEY, {
+      action: "result",
+      projectId: payload.projectId,
+      reqAt,
+      ok,
+      message,
+      at: Date.now()
+    });
   }
 }
 
@@ -273,6 +315,7 @@ function branchList(state, t) {
 }
 /** 弹层内容:两个输入 + 分支占用提示;内容函数在每次重绘时重跑,状态全在 state 上。 */
 function renderDialog(state) {
+  consumeResultIfMine(state); // T1:先读 result 信号收尾(成功已关层,失败错误常驻),再渲染
   const t = palette();
   const occupied = branchTaken(state);
   const hint = occupied
@@ -377,6 +420,7 @@ export function createWorktreeDialog(p, cx) {
     picking: false,
     loading: false,
     busy: false,
+    submittedAt: null, // 本次提交的 create 信号 at;render 只认 reqAt 匹配的 result(T1)
     error: null,
     closed: false,
     handle: null,
