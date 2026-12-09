@@ -112,7 +112,7 @@ function asCodedFailure(error: unknown): CodedFailure | null {
     return null
   }
   const { code, exitCode, detail } = error
-  // 载体必须完整合法:code 落在 18 码封闭集合内、exitCode 只能是 1 或 2。
+  // 载体必须完整合法:code 落在 19 码封闭集合内、exitCode 只能是 1 或 2。
   // 缺一项就当未编码异常走 STORE_IO + 堆栈,免得漏 exitCode 静默降级、exitCode:0 出「失败封套 + 退出码 0」
   if (!isErrorCode(code)) {
     return null

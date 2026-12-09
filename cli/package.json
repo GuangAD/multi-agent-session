@@ -5,7 +5,7 @@
   "description": "Soloport 独立 CLI:项目与会话记录、历史会话导入、续接参数、worktree",
   "type": "module",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

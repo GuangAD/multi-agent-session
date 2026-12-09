@@ -6,6 +6,7 @@ export type ErrorCode =
   | 'STORE_CORRUPT'
   | 'STORE_LOCKED'
   | 'STORE_IO'
+  | 'SQLITE_UNAVAILABLE'
   | 'PROJECT_NOT_FOUND'
   | 'PROJECT_EXISTS'
   | 'SESSION_NOT_FOUND'
@@ -45,6 +46,7 @@ const ERROR_CODE_FLAGS = {
   STORE_CORRUPT: true,
   STORE_LOCKED: true,
   STORE_IO: true,
+  SQLITE_UNAVAILABLE: true,
   PROJECT_NOT_FOUND: true,
   PROJECT_EXISTS: true,
   SESSION_NOT_FOUND: true,

@@ -130,6 +130,8 @@ export function cliErrorText(error) {
       return error.message;
     case "NODE_TOO_OLD":
       return "机器上的 Node 版本过低:需要 Node ≥ 22 才能读写记录";
+    case "SQLITE_UNAVAILABLE":
+      return "记录库不可用:需要 Node ≥ 22.13,或本机 Node 的 sqlite 模块不可用";
     case "STORE_LOCKED":
       return "记录文件正被其他进程占用,稍后会自动重试";
     case "STORE_CORRUPT":

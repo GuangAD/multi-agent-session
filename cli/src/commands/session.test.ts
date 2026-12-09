@@ -1,14 +1,16 @@
 // session 组的守卫用例(评审守卫,不计入契约 23 条):--branch / --base 只能与 --worktree 一起用。
-// 全部在临时目录上跑真实命令,读盘用原生 JSON.parse。
+// 全部在临时目录上跑真实命令;落盘实况用手写 SQL 直查第二个连接,不经过 loadStore。
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { runCli } from '../commands/index.js'
 import '../commands/project.js'
 import '../commands/session.js'
+import { closeDb, openDb } from '../store/db.js'
 
 interface CliResult {
   code: number
@@ -22,14 +24,18 @@ let tempDir: string
 let storePath: string
 let savedStoreEnv: string | undefined
 
-beforeEach(() => {
+beforeEach(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'soloport-session-'))
-  storePath = join(tempDir, 'store.json')
+  storePath = join(tempDir, 'store.sqlite')
   savedStoreEnv = process.env['SOLOPORT_STORE']
   process.env['SOLOPORT_STORE'] = storePath
+  // 进程入口钩子(main.ts)在测试里的等价物:进命令分发前先开库
+  await openDb(storePath)
 })
 
 afterEach(() => {
+  // 库连接不关,Windows 上句柄占着目录,rmSync 删不掉(EPERM)
+  closeDb(storePath)
   if (savedStoreEnv === undefined) {
     delete process.env['SOLOPORT_STORE']
   } else {
@@ -67,6 +73,17 @@ async function run(args: string[]): Promise<CliResult> {
   return result
 }
 
+// 磁盘实况直查:开第二个连接数会话行(不走进程内缓存连接)
+function sessionCountOnDisk(): number {
+  const db = new DatabaseSync(storePath)
+  try {
+    const row = db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+    return row.n
+  } finally {
+    db.close()
+  }
+}
+
 describe('session create 的 worktree 参数组', () => {
   it('给 --branch 却没给 --worktree:USAGE,退出码 2,message 指出该 flag', async () => {
     const project = await run(['project', 'add', '--path', join(tempDir, 'proj')])
@@ -86,7 +103,6 @@ describe('session create 的 worktree 参数组', () => {
     expect(result.error?.message).toContain('--worktree')
 
     // 失败的命令不该留下记录
-    const stored = JSON.parse(readFileSync(storePath, 'utf8')) as { sessions?: unknown[] }
-    expect(stored.sessions ?? []).toHaveLength(0)
+    expect(sessionCountOnDisk()).toBe(0)
   })
 })

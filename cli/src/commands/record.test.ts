@@ -1,15 +1,17 @@
 // record 组七个写回命令:写回后读出与落盘一致,未知 id 报 SESSION_NOT_FOUND。
-// 播种用真实命令(project add / session create),读盘用原生 JSON.parse,不经过 loadStore。
-
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+// 播种用真实命令(project add / session create),读盘用手写 SQL 直查第二个连接,不经过 loadStore
+// (佐证读与写侧解耦,同 save.test.ts 的纪律);loadStore 需要已开连接,读命令用例在 beforeEach 开库。
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { runCli } from '../commands/index.js'
 import '../commands/project.js'
 import '../commands/record.js'
 import '../commands/session.js'
+import { closeDb, openDb } from '../store/db.js'
 
 interface SessionShape {
   id: string
@@ -46,14 +48,18 @@ let tempDir: string
 let storePath: string
 let savedStoreEnv: string | undefined
 
-beforeEach(() => {
+beforeEach(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'soloport-record-'))
-  storePath = join(tempDir, 'store.json')
+  storePath = join(tempDir, 'store.sqlite')
   savedStoreEnv = process.env['SOLOPORT_STORE']
   process.env['SOLOPORT_STORE'] = storePath
+  // 读命令(session list)走同步 loadStore,连接必须先开(进程入口钩子在测试里的等价物)
+  await openDb(storePath)
 })
 
 afterEach(() => {
+  // 库连接不关,Windows 上句柄占着目录,rmSync 删不掉(EPERM)
+  closeDb(storePath)
   if (savedStoreEnv === undefined) {
     delete process.env['SOLOPORT_STORE']
   } else {
@@ -92,8 +98,75 @@ async function run(args: string[]): Promise<CliResult> {
   return result
 }
 
+interface SessionRow {
+  id: string
+  project_id: string
+  agent_id: string | null
+  title: string
+  state: string
+  terminal_id: string | null
+  external_session_id: string | null
+  external_title: string | null
+  last_opened_at: string | null
+}
+
+interface ProjectRow {
+  id: string
+  path: string
+  space_id: string | null
+}
+
+// NULL 列 = 字段未设置(数据结构不变量):不出字段,与迁移前 JSON 形状一致
+function toSessionShape(row: SessionRow): SessionShape {
+  const session: SessionShape = {
+    id: row.id,
+    projectId: row.project_id,
+    agentId: row.agent_id,
+    title: row.title,
+    state: row.state
+  }
+  if (row.terminal_id !== null) {
+    session.terminalId = row.terminal_id
+  }
+  if (row.external_session_id !== null) {
+    session.externalSessionId = row.external_session_id
+  }
+  if (row.external_title !== null) {
+    session.externalTitle = row.external_title
+  }
+  if (row.last_opened_at !== null) {
+    session.lastOpenedAt = row.last_opened_at
+  }
+  return session
+}
+
+// 磁盘实况直查:开第二个连接读两表(不走进程内缓存连接,读写彻底解耦)
 function readStore(): StoredStore {
-  return JSON.parse(readFileSync(storePath, 'utf8')) as StoredStore
+  const db = new DatabaseSync(storePath)
+  try {
+    const projects = db
+      .prepare('SELECT id, path, space_id FROM projects ORDER BY rowid')
+      .all() as unknown as ProjectRow[]
+    const sessions = db
+      .prepare(
+        `SELECT id, project_id, agent_id, title, state, terminal_id,
+                external_session_id, external_title, last_opened_at
+         FROM sessions ORDER BY rowid`
+      )
+      .all() as unknown as SessionRow[]
+    return {
+      projects: projects.map((row) => {
+        const project: ProjectShape = { id: row.id, path: row.path }
+        if (row.space_id !== null) {
+          project.spaceId = row.space_id
+        }
+        return project
+      }),
+      sessions: sessions.map(toSessionShape)
+    }
+  } finally {
+    db.close()
+  }
 }
 
 function storedSession(id: string): SessionShape {

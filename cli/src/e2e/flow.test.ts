@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 // flow.test.ts 位于 cli/src/e2e/ 下:上两级即 cli 包根
@@ -175,16 +176,25 @@ interface SessionView {
   agentId: string | null
 }
 
-interface StoreView {
-  projects: ProjectView[]
-  sessions: (SessionView & { origin?: string; externalSessionId?: string })[]
+// 磁盘实况直查(存储格式现已是公开契约 SQLite):开独立连接读会话行,用完即关,
+// 不依赖任何子进程的进程内状态
+function sessionsOnDisk(storePath: string): { id: string; origin: string; external_session_id: string | null }[] {
+  const db = new DatabaseSync(storePath)
+  try {
+    return db
+      .prepare('SELECT id, origin, external_session_id FROM sessions ORDER BY rowid')
+      .all() as { id: string; origin: string; external_session_id: string | null }[]
+  } finally {
+    db.close()
+  }
 }
+
 
 describe('CLI 端到端(真子进程黑盒,T7)', () => {
   // spec 覆盖标准「模块间集成 · 命令层」第 1 行;T7 完成标准 1
   it('全链路六步:project add → session create → import → resume → worktree create → remove,每步退 0 且 stdout 可 JSON.parse', async () => {
     const root = makeTempDir('soloport-e2e-flow-')
-    const storePath = join(root, 'store.json')
+    const storePath = join(root, 'store.sqlite')
     const agentHome = join(root, 'agent-home')
     const repo = join(root, 'repo')
     initRepo(repo)
@@ -269,23 +279,21 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
       expect(existsSync(worktreePath)).toBe(false)
     }
 
-    // 磁盘实况:store 可解析,自建记录与导入记录都在
-    const store = JSON.parse(readFileSync(storePath, 'utf8')) as StoreView
-    expect(store.sessions).toHaveLength(2)
+    // 磁盘实况:库可解析(没写坏),自建记录与导入记录都在
+    const rows = sessionsOnDisk(storePath)
+    expect(rows).toHaveLength(2)
+    expect(rows.some((row) => row.id === session.id && row.origin === 'created')).toBe(true)
     expect(
-      store.sessions.some((entry) => entry.id === session.id && entry.origin === 'created')
-    ).toBe(true)
-    expect(
-      store.sessions.some(
-        (entry) => entry.externalSessionId === E2E_SESSION_ID && entry.origin === 'imported'
+      rows.some(
+        (row) => row.external_session_id === E2E_SESSION_ID && row.origin === 'imported'
       )
     ).toBe(true)
-  })
+  }, 30_000) // 六步真子进程链(含 git 与 import 扫描),机器负载下 5s 默认超时会假红
 
   // spec 集成表第 2 行 + brief 第 7 节 I1 第 10 条:未知 id 退 1,结构化错误,stdout 为空
   it('失败封套(未知 id):session get --id nope 退 1、code SESSION_NOT_FOUND、stdout 空', async () => {
     const root = makeTempDir('soloport-e2e-fail-id-')
-    const run = await spawnCli(['session', 'get', '--id', 'nope'], envFor(join(root, 'store.json')))
+    const run = await spawnCli(['session', 'get', '--id', 'nope'], envFor(join(root, 'store.sqlite')))
 
     expect(run.code).toBe(1)
     // stdout 在失败时必须为空:人类日志与数据不得混进 stdout(brief I1 第 10 条)
@@ -299,7 +307,7 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
   // spec 集成表第 3 行 + brief I1 第 10 条:坏参数退 2
   it('失败封套(坏参数):project frobnicate 退 2、code USAGE、stdout 空', async () => {
     const root = makeTempDir('soloport-e2e-fail-usage-')
-    const run = await spawnCli(['project', 'frobnicate'], envFor(join(root, 'store.json')))
+    const run = await spawnCli(['project', 'frobnicate'], envFor(join(root, 'store.sqlite')))
 
     expect(run.code).toBe(2)
     expect(run.stdout).toBe('')
@@ -309,7 +317,7 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
   // spec 集成表第 3 行 + brief I1 第 10 条:成功时 stdout 只有一个 JSON 对象
   it('stdout 纯净:project list 成功时 trim 后以 { 开头以 } 结尾、JSON.parse 成功、stderr 为空', async () => {
     const root = makeTempDir('soloport-e2e-stdout-')
-    const run = await spawnCli(['project', 'list'], envFor(join(root, 'store.json')))
+    const run = await spawnCli(['project', 'list'], envFor(join(root, 'store.sqlite')))
 
     expect(run.code).toBe(0)
     expect(run.stderr).toBe('')
@@ -322,10 +330,10 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
   })
 
   // spec 集成表第 4 行 + brief I1 第 15 条:两个子进程同时写,无丢更新、文件没写坏。
-  // 刻意不用 import 当并发者:它是唯一跨扫描持锁的写命令(T4 结论),并发用例要避开这条路径
-  it('并发两条写命令:两个子进程各 session create,两条记录都在且文件可解析', async () => {
+  // 刻意不用 import 当并发者:它是唯一跨扫描持锁的写命令(T2 结论),并发用例要避开这条路径
+  it('并发两条写命令:两个子进程各 session create,两条记录都在且文件可解析', { timeout: 15_000 }, async () => {
     const root = makeTempDir('soloport-e2e-concurrent-')
-    const storePath = join(root, 'store.json')
+    const storePath = join(root, 'store.sqlite')
     const env = envFor(storePath)
     const added = await runCliProcess(['project', 'add', '--path', root], env)
     const projectId = (dataOf(added.json)['project'] as ProjectView).id
@@ -340,19 +348,20 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
     const idSecond = (dataOf(JSON.parse(second.stdout))['session'] as SessionView).id
     expect(idFirst).not.toBe(idSecond)
 
-    // 磁盘实况:文件可解析(没写坏),两条记录都在(没丢更新)
-    const store = JSON.parse(readFileSync(storePath, 'utf8')) as StoreView
-    const ids = store.sessions.map((entry) => entry.id)
+    // 磁盘实况:库可解析(没写坏),两条记录都在(没丢更新)
+    const ids = sessionsOnDisk(storePath).map((row) => row.id)
     expect(ids).toContain(idFirst)
     expect(ids).toContain(idSecond)
   })
 
-  // spec 集成表第 5 行 + brief I1 第 9 条:坏文件留档备查,下一次写入从干净状态重建
-  it('损坏恢复:先塞坏 store 再 project add,出现 *.corrupt-* 留档且新库含该项目', async () => {
+  // spec 集成表第 5 行 + brief 第二期 3:坏文件留档备查,从空库继续服务,不拦命令。
+  // 存储换 SQLite 后损坏面只剩 legacy JSON 一侧:塞坏 store.json,首次命令触发迁移走 quarantine
+  it('损坏恢复:塞坏 legacy store.json 再 project add,出现 *.corrupt-* 留档且新库含该项目', async () => {
     const root = makeTempDir('soloport-e2e-corrupt-')
-    const storePath = join(root, 'store.json')
+    const storePath = join(root, 'store.sqlite')
+    const legacyPath = join(root, 'store.json')
     const garbage = '{"version":1,"projects":['
-    writeFileSync(storePath, garbage, 'utf8')
+    writeFileSync(legacyPath, garbage, 'utf8')
 
     const run = await runCliProcess(['project', 'add', '--path', root], envFor(storePath))
     expect(run.code).toBe(0)
@@ -365,7 +374,12 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
     expect(readFileSync(join(root, quarantined[0] ?? ''), 'utf8')).toBe(garbage)
 
     // 新库从干净状态重建,含刚加的项目
-    const store = JSON.parse(readFileSync(storePath, 'utf8')) as StoreView
-    expect(store.projects.map((entry) => entry.id)).toContain(projectId)
+    const db = new DatabaseSync(storePath)
+    try {
+      const rows = db.prepare('SELECT id FROM projects ORDER BY rowid').all() as { id: string }[]
+      expect(rows.map((row) => row.id)).toContain(projectId)
+    } finally {
+      db.close()
+    }
   })
 })

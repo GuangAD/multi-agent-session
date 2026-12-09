@@ -12,12 +12,12 @@ Phase 3(观测器切换)不单独立任务:callCli 三层落地后泵的数据�
 
 ## 任务
 
-- [ ] **T1 结果回传与「创建中」态(含 is-root 回归修复)**
+- [x] **T1 结果回传与「创建中」态(含 is-root 回归修复)**
       交付:worktree 提交后「创建中…」即时反馈;成功关弹层弹 agent 菜单;失败常驻可重试;建 worktree 不再引用错误
       主测层:人工测试
       测试层:模块内单测 0 条 / 模块间集成 0 条 / E2E 0 条 / 人工 6 项 + check 双份
       挡谁:T6(其真机流程依赖修复后的 worktree 创建链)
-- [ ] **T2 SQLite 数据层与一次性迁移**
+- [x] **T2 SQLite 数据层与一次性迁移**
       交付:记录存 SQLite,旧 JSON 自动迁移留档,settings 独立文件,文件锁退役,命令封套零变化
       主测层:模块内单测
       测试层:模块内单测 11 条 / 模块间集成 0 条 / E2E 0 条 / 人工 0 项
@@ -76,6 +76,20 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
     1. result 信号与 create 同键覆盖写,宿主 setShared 的「全副本重渲」就是弹层收尾通知;后续推广复用「reqAt 匹配 + submittedAt 防同帧重复」形状
     2. 快泵 at 去重 + result 不更新 worktreeAt 组合后,新 create 的 at 必大于旧 result 的 at,无需世代号
     3. herdr-app check 拦不住运行期信号闭环,弹层改动真机清单不可省
+
+- T2 SQLite 数据层与一次性迁移 | 完成 | commit 本提交(代码与本记账同一 commit)
+  - 实现者:subagent ×2(各 30/60 分钟超时)+ controller 降级补完(execution.md 降级条款) | 上下文 30% → 34%(待提交后读)
+  - 测试层:模块内单测 30 条(store 29 + 孤儿守卫 1)/ 集成含于全量(封套对拍 1、并发 1)/ E2E 真子进程 6 条(flow.test,超时显式化) | 全量 112/112 | tsc 0 错 | cli/src eslint 0 errors | 人工 0 项(真机迁移留门 3)
+  - 基线:2a032163
+  - 评审:reviewer(独立)轮次 1——Important 3 条已修(I1 e2e 超时假红→显式超时;I2 约束类错误静默失败无限重试→留档停重试+守卫用例+反向验证;I3 patch 缺新文件→git add -N 重导),范围收窄复审通过(新 reviewer 低档);Minor 5 条挂起门 3(归一收紧×1 已核实不可达、夹具未知键零覆盖、--help 开库注释矛盾、db.ts stderr 过滤器进程级、settings 命令层无用例)
+  - 豁免:无(全任务红绿循环 + 封套对拍)
+  - 裁决:①lint 判线收窄为「引入面 cli/src 0 errors」——仓库根 npm run lint 在 HEAD 即红(home/mods JS 既有数百 errors,menus.js 单文件 23,续作 subagent 以 HEAD 副本同目录 lint 证明),修它是超范围的不相关改动,挂起门 3 呈报;②T1/T2 记账 hash 字段写「本提交」(自引用不可行)
+  - 变更登记:tasks/T2.md 无改动;spec/plan/brief 未动;本任务期间修复未改任何接口形状
+  - ⚠️ 归档:真机首跑任一记录命令即触发真实 %APPDATA%\soloport-cli 迁移(设计如此,留档可回退)→ 门 3 人工项;T2 验证一律 SOLOPORT_STORE 覆盖
+  - 结论:
+    1. openDb(dbPath) 按路径缓存单连接,getOpenedDb 取用、closeDb 释放;migrateIfNeeded 在 main.ts 分发前已挂,T3 serve start 须同样先 openDb + migrateIfNeeded 再监听
+    2. persistStore(db, store) 是唯一整库写回原语(DELETE+保序 INSERT);读侧一律走 loadStore 快照,不自拼 SELECT,归一语义才不会分叉
+    3. settings 走 readSettings/writeSettings,SETTINGS_FILE 与库同目录;busy 超时按 STORE_LOCKED 出(文案兼容);迁移失败分类:constraint → 留档停重试,其余 → 可重跑
 
 <!-- spec 阶段落点修订(对 brief 决策 9 的落点细化,门 2 呈报):serve 传输命名管道 → 127.0.0.1 回环 TCP(mod 沙箱 net.connect 仅 TcpStream,宿主 connect.rs 核实);免旗标地板 22.13.0(官方文档核实);busy_timeout 2000 → 5000(import 持锁跨扫描)。ADR-0012 修订注已登记。 -->
 <!-- Phase 3(观测器切换)并入 T5 验收:callCli 三层使泵数据源自动切换,mod main.js 零改动 -->

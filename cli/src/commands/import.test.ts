@@ -1,17 +1,19 @@
 // import 命令守卫用例(2026-12-05 裁决补入,不计入 T4 契约 7 条;契约 7 条在 import/run-import.test.ts)
 // 钉住的缺陷:runImport 要 await 异步扫描,若按契约原文塞进 updateStore 的同步 mutate,
-// saveStore 会在追加发生前同步完成 → 出参报 imported 5 而落盘文件里一条没有(静默丢写入)。
-// 故本用例断言「落盘 store 里确有导入的会话」,不只看出参数字;走真实 runCli 与单命令组省略 action 的
+// 落盘会在追加发生前完成 → 出参报 imported 5 而库里一条没有(静默丢写入)。
+// 故本用例断言「库里确有导入的会话」,不只看出参数字;走真实 runCli 与单命令组省略 action 的
 // spec 调用串(`import --project <id> --agent <id>`)。扫描用注册表探针注入固定候选,不碰本机 agent 存储。
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerAgents } from '../agents/agent-registry.js'
 import { AGENT_HOME_ENV } from '../agents/agent-home.js'
 import { runCli } from './index.js'
 import './import.js'
 import './project.js'
+import { closeDb, openDb } from '../store/db.js'
 
 const PROJECT_PATH = 'D:/work/import-guard'
 
@@ -44,12 +46,16 @@ let storePath: string
 
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'soloport-import-cmd-'))
-  storePath = join(tempDir, 'store.json')
+  storePath = join(tempDir, 'store.sqlite')
   savedStoreEnv = process.env['SOLOPORT_STORE']
   process.env['SOLOPORT_STORE'] = storePath
+  // 进程入口钩子(main.ts)在测试里的等价物:进命令分发前先开库
+  await openDb(storePath)
 })
 
 afterEach(async () => {
+  // 库连接不关,Windows 上句柄占着目录,rm 删不掉(EPERM)
+  closeDb(storePath)
   if (savedStoreEnv === undefined) {
     delete process.env['SOLOPORT_STORE']
   } else {
@@ -75,9 +81,39 @@ async function run(args: string[]): Promise<CliResult> {
   return { code, stdout, stderr }
 }
 
-async function onDiskSessions(): Promise<unknown[]> {
-  const raw = JSON.parse(await readFile(storePath, 'utf8')) as { sessions: unknown[] }
-  return raw.sessions
+// 落盘实况直查:开第二个连接读会话表(不走进程内缓存连接),snake_case 列映射回
+// 对象键形(语义同 load.ts 行映射),断言保持旧 JSON 键名
+async function onDiskSessions(): Promise<Record<string, unknown>[]> {
+  const db = new DatabaseSync(storePath)
+  try {
+    const rows = db
+      .prepare(
+        `SELECT id, project_id, agent_id, title, activity_at, origin, external_session_id, state
+         FROM sessions ORDER BY rowid`
+      )
+      .all() as {
+      id: string
+      project_id: string
+      agent_id: string | null
+      title: string
+      activity_at: string | null
+      origin: string
+      external_session_id: string | null
+      state: string
+    }[]
+    return rows.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      agentId: row.agent_id,
+      title: row.title,
+      ...(row.activity_at === null ? {} : { activityAt: row.activity_at }),
+      origin: row.origin,
+      ...(row.external_session_id === null ? {} : { externalSessionId: row.external_session_id }),
+      state: row.state
+    }))
+  } finally {
+    db.close()
+  }
 }
 
 describe('import 命令(守卫:落盘必须真有导入会话,不只是出参数字)', () => {
@@ -92,7 +128,7 @@ describe('import 命令(守卫:落盘必须真有导入会话,不只是出参数
     expect(first.code, first.stderr).toBe(0)
     // 期望值来源:spec 命令出参「import → {imported, skipped}」+ T4 完成标准 1(首次全入库)
     expect(JSON.parse(first.stdout)).toEqual({ ok: true, data: { imported: 1, skipped: 0 } })
-    // 关键断言(钉住静默丢写入):出参数字之外,落盘文件里必须真有这条记录
+    // 关键断言(钉住静默丢写入):出参数字之外,库里必须真有这条记录
     const sessions = await onDiskSessions()
     expect(sessions).toHaveLength(1)
     expect(sessions[0]).toMatchObject({
