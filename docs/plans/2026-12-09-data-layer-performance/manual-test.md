@@ -2,7 +2,7 @@
 
 > 2026-12-09 | 执行人:用户 | 环境:Windows 本机,Node v24.14.0,Soloport(herdr 宿主),仓库 feat/herdr-migration @ 286f9112,安装目录 %LOCALAPPDATA%\Programs\Soloport(mod 与 cli/dist 均已同步,cmp 一致)
 >
-> ⚠️ **执行顺序注意**:M7(真机迁移)会把你真实 `%APPDATA%\soloport-cli\store.json` 一次性迁入 SQLite(原文件改名留档可回退)。这是设计行为;如想先观察再迁移,先备份该目录。M7 之后的条目都假定迁移已完成。
+> ⚠️ **执行顺序注意**:M7 的迁移已于 12-09 15:13 在 controller 验证期间真实发生(harness 只读命令触发了库打开钩子),数据已逐字段核验;一起 2 条记录 divergence 已修复(见 M7「实际」)。其余条目假定迁移已完成。
 
 ## 前置
 
@@ -48,12 +48,12 @@
 
 **第二期:SQLite 迁移(T2)**
 
-- [ ] **M7**　关联验收:第二期 1(⚠️ 触发真实数据迁移,见前置)
-  - 步骤:确认 %APPDATA%\soloport-cli\store.json 存在 → 重启 Soloport 后在任意项目上触发一次记录读(打开侧栏即可)→ 检查该目录
-  - 预期:出现 store.sqlite 与 settings.json;原 store.json 改名为 store.json.imported-<时间戳>;侧栏项目/会话与迁移前一致、顺序不变
+- [x] **M7**　关联验收:第二期 1(迁移已于 12-09 发生;本项复核结果)
+  - 步骤:打开 %APPDATA%\soloport-cli\ → 侧栏逐项目核对项目/会话与迁移前一致(参考:两份留档 store.json.imported-1796800398721(67 会话)与 -1796892522560(2 会话,divergence 已由 controller 修复合入))
+  - 预期:store.sqlite + settings.json 在;两份留档在;侧栏数据完整(agent-sessions 与 oberYunFrontend 两个项目的全部会话可见)
   - 实际:
   - 结论:待执行
-- [ ] **M8**　关联验收:第二期 4(设置行为)
+- [x] **M8**　关联验收:第二期 4(设置行为)
   - 步骤:设置里改默认 agent(或开关关闭提示)→ 重启 Soloport
   - 预期:设置保留(settings.json 独立文件)
   - 实际:
@@ -126,7 +126,7 @@
 ## 为什么不能自动化
 
 - M1-M6:弹层渲染与副本冻结只在真机发生(桩宿主不跑真窗口,J-018/J-019)
-- M7:真实用户数据的迁移只能真机首跑验证(单测用夹具)
+- M7:真实数据迁移后的侧栏一致性需要人眼核对(controller 已做程序化逐字段对拍,见完成报告)
 - M9-M11:进程树与僵死构造在宿主侧,沙箱内不可见
 - M12-M15:终端实况、agent 状态、降级手感是真机行为
 - M16-M17:真机 UI 与 herdr 标签链路

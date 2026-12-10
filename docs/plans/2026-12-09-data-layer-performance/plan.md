@@ -133,5 +133,7 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
     2. create --terminal 同事务经 save.ts BEGIN IMMEDIATE 核实为一笔写,与两连调终态逐字段等价
     3. mod 打开链 3 查并 1,props 下传形状不变;registerShellSession 单 callCli + hc label 保留
 
+- 事故记录(T5 执行点调整的补充,门 3 呈报前登记):真机迁移在 controller 验证期间提前发生(12-09 15:13,T4 harness 只读命令触发库打开钩子),并暴露一起 divergence——用户侧旧版 CLI 同分钟写入的 2 条 pi 记录落在旧 JSON 未随迁移。12-10 处置:真机数据逐字段对拍(67 会话/2 项目零缺失零不符),2 条孤儿记录按同路径映射项目 id 后合入现库(现库 69 会话),游离 JSON 改名 store.json.imported-1796892522560 留档。教训:任何对真实存储目录的命令执行(含只读)都会触发迁移/拉起链,T2 起验证一律 SOLOPORT_STORE 覆盖,本条即该纪律的成因。
+
 <!-- spec 阶段落点修订(对 brief 决策 9 的落点细化,门 2 呈报):serve 传输命名管道 → 127.0.0.1 回环 TCP(mod 沙箱 net.connect 仅 TcpStream,宿主 connect.rs 核实);免旗标地板 22.13.0(官方文档核实);busy_timeout 2000 → 5000(import 持锁跨扫描)。ADR-0012 修订注已登记。 -->
 <!-- Phase 3(观测器切换)并入 T5 验收:callCli 三层使泵数据源自动切换,mod main.js 零改动 -->
