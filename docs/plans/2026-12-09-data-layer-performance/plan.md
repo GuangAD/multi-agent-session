@@ -131,6 +131,7 @@ T1、T2 无前置,可并行(controller 串行执行,按 T1 → T2 起步);T3 依
   - 结论:
     1. bench 实测(本机):serve 路 project list 1.5ms(一次性 115.7ms,快 79 倍)、serve 往返 1.2ms(136.4ms,快 112 倍)、overview 141ms(281ms,快 2 倍——git 真工作地板);门 3 复核后入完成报告
     4. 门 3 真机缺陷(M1 用户实测,已修复):worktree create 在本仓库检出 3.8 万文件实测 >40s,mod 侧 5s 截止先触发 → 回退重跑 → 撞「目标已存在」,成功创建后报错、agent 菜单不弹。修复:cli.js 增 SERVE_SKIP_METHODS(worktree create/remove、import run)——慢命令旁路 serve 直接走一次性(exec 无超时,无双执行);已同步安装目录,双 check 过;一次性路径实测 create 全程成功;测试副本与分支已清理。⚠️ 流程 slip:该修复的代码 commit(ce7b0732)先于本裁决行落地(编辑脚本锚点失配),记账拆分为两次 commit,与此处登记一并补齐
+    5. 同类隐患补充修复(用户问询超时逻辑时排查):宿主 exec 有默认 30s 硬超时(EXEC_LIMIT=30s,EXEC_MAX=600s,mod.rs:871)——上一条修复说「exec 无超时」有误,一次性路径的 worktree create 仍会在 30s 被宿主掐死留半检出。修复:slowExec 命中(SERVE_SKIP ∪ scan list)时 exec 显式 timeout=600000(EXEC_MAX)。scan 只读走 serve 先,超时回退无害
     2. create --terminal 同事务经 save.ts BEGIN IMMEDIATE 核实为一笔写,与两连调终态逐字段等价
     3. mod 打开链 3 查并 1,props 下传形状不变;registerShellSession 单 callCli + hc label 保留
 

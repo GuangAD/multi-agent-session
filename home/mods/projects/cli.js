@@ -37,6 +37,18 @@ const SOLE_GROUP_ACTIONS = { scan: "list", import: "run", resume: "build" };
 // 必先触发 → 回退重跑撞「目标已存在」。这类低频重活直接走一次性进程——exec 无超时,跑多久等都行,
 // 也无双执行窗口。CLI 侧命令注册名变化时须同步此处。
 const SERVE_SKIP_METHODS = new Set(["worktree create", "worktree remove", "import run"]);
+// 慢命令的 exec 超时:宿主 exec 默认 30s(EXEC_LIMIT)会掐死大仓库检出;EXEC_MAX=600s 是宿主上限。
+// 判据与 SERVE_SKIP_METHODS 同一组命令(它们的耗时天花板就是这套超时存在的理由)。
+const EXEC_TIMEOUT_MS = 600000;
+// scan 只读:serve 5s 截止回退无害(重跑不写库),但回退后的 exec 也要放大超时(大历史扫描)
+const SLOW_EXEC_METHODS = new Set([...SERVE_SKIP_METHODS, "scan list"]);
+function slowExec(args) {
+  const group = args[0];
+  const soleAction = typeof group === "string" ? SOLE_GROUP_ACTIONS[group] : undefined;
+  const action = soleAction !== undefined ? soleAction : args[1];
+  return typeof group === "string" && typeof action === "string"
+    && SLOW_EXEC_METHODS.has(`${group} ${action}`);
+}
 
 // OSC app 归一表(C1 修复轮裁决):herdr 的 OSC app 上报串是「程序识别名」,不是本应用 CLI 插件 id。
 // 出厂 programs.json 的 match 字段(.reference/herdr-app-0.1.17/defaults/programs.json):
@@ -266,7 +278,10 @@ export async function callCli(args, opts) {
   let result;
   try {
     const cwd = opts && typeof opts.cwd === "string" && opts.cwd !== "" ? opts.cwd : undefined;
-    const options = cwd === undefined ? undefined : { cwd };
+    const options = cwd === undefined ? {} : { cwd };
+    // 慢命令显式放大 exec 超时(门 3 真机缺陷):宿主 exec 默认 30s 硬超时(EXEC_LIMIT,mod.rs),
+    // 会掐死大仓库的 worktree create(实测 >40s)。上限 EXEC_MAX=600s。快速命令不吃这个值。
+    if (slowExec(args)) options.timeout = EXEC_TIMEOUT_MS;
     result = await exec("node", [cliMain, ...args], options);
   } catch (error) {
     throw cliError("CLI_EXEC", `无法启动 CLI(需要机器上有 Node ≥ 22):${snippet(String(error))}`);
