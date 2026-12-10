@@ -33,6 +33,10 @@ const REQUEST_TIMEOUT_MS = 5000;
 // import→run、resume→build):mod 调用方 argv 走省略 action 形态(["scan","--project",…]),
 // 这里换算回全名才与一次性路径同语义,服务端不会从帧里替我们补 action
 const SOLE_GROUP_ACTIONS = { scan: "list", import: "run", resume: "build" };
+// 慢命令旁路(门 3 真机发现):本仓库 worktree create 检出 3.8 万文件实测 >40s,mod 侧 5s 截止
+// 必先触发 → 回退重跑撞「目标已存在」。这类低频重活直接走一次性进程——exec 无超时,跑多久等都行,
+// 也无双执行窗口。CLI 侧命令注册名变化时须同步此处。
+const SERVE_SKIP_METHODS = new Set(["worktree create", "worktree remove", "import run"]);
 
 // OSC app 归一表(C1 修复轮裁决):herdr 的 OSC app 上报串是「程序识别名」,不是本应用 CLI 插件 id。
 // 出厂 programs.json 的 match 字段(.reference/herdr-app-0.1.17/defaults/programs.json):
@@ -226,6 +230,15 @@ async function serveCall(args) {
 
 /** serveCall 的静默外壳:传输层内部错一律吞掉换 null,callCli 据此转一次性路径;错误不外泄。 */
 async function tryServeCall(args) {
+  // 慢命令旁路:method 命中 SERVE_SKIP_METHODS 直接转一次性,不经 serve——
+  // 它们的执行时长(大仓库检出/扫描)远超 mod 侧截止,超时回退会造成命令双执行
+  const group = args[0];
+  const soleAction = typeof group === "string" ? SOLE_GROUP_ACTIONS[group] : undefined;
+  const action = soleAction !== undefined ? soleAction : args[1];
+  if (typeof group === "string" && typeof action === "string"
+    && SERVE_SKIP_METHODS.has(`${group} ${action}`)) {
+    return null;
+  }
   try {
     return await serveCall(args);
   } catch {
