@@ -135,6 +135,7 @@ PRAGMA user_version = 1;
 ```
 
 规则:method = `<group> <action>` 与 argv 同源;应答帧一律 ASCII 转义(非 ASCII 以 `\uXXXX` 输出)——mod 沙箱解码能力未证实,转义后帧内字节全为 ASCII,客户端按字节拼串即可;帧边界 `\n`(UTF-8 下安全)。
+修订(T3 裁决②,plan.md 开发记录):hello 请求经 `args[0]` 携带调用方期望版本(`{"id":N,"method":"hello","args":["<CLI 版本>"]}`)——帧字面原无 version 字段,而「版本不一致拒服并退」要求服务端得知期望版本;客户端不带 args 时视为无期望,由客户端自行比对。
 
 **worktreeSignal 载荷(现状 + 新增 result 形态)**
 
