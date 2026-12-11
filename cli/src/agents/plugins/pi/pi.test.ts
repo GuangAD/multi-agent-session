@@ -71,11 +71,13 @@ describe('pi 插件 scan(fixture 回放,经注册表)', () => {
     //   首行 type=session 的 id = 01a1f8b8-edbc-7347-85f0-1df6cdbb3fc9,cwd = D:\工作区\alpha-app
     //   首条 role=user 消息文本 = 当前安装的pnpm版本与项目不符，能否正常运行呢(短于 96 字符,不截断)
     //   它前面那行是 role=system 的 harness 系统提示:取错角色就会拿到它
+    //   第二条 role=user 消息文本 = 升级到 pnpm 9 并锁定 CI 版本(T6+:latestTitle 取最后一条用户消息)
     //   最后一条记录的 timestamp = 2026-11-20T11:38:54.796Z(首行 timestamp 是 11:30:31.486Z,不动)
     expect(candidates).toEqual([
       {
         externalSessionId: '01a1f8b8-edbc-7347-85f0-1df6cdbb3fc9',
         externalTitle: '当前安装的pnpm版本与项目不符，能否正常运行呢',
+        latestTitle: '升级到 pnpm 9 并锁定 CI 版本',
         filePath,
         cwd: 'D:\\工作区\\alpha-app',
         activityAt: '2026-11-20T11:38:54.796Z'
