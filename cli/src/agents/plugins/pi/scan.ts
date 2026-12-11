@@ -20,7 +20,6 @@ type PiTranscriptSummary = {
   sessionId: string | null
   cwd: string | null
   firstUserTitle: string | null
-  latestUserTitle: string | null
   updatedAt: string | null
 }
 
@@ -121,7 +120,6 @@ async function parsePiTranscript(filePath: string): Promise<ImportCandidate | nu
     // 首行 type=session 的 id 最权威;缺失时退回文件名里的 uuid(<时间戳>_<uuid>.jsonl)
     externalSessionId: summary.sessionId ?? sessionIdFromFileName(filePath),
     ...(summary.firstUserTitle ? { externalTitle: summary.firstUserTitle } : {}),
-    ...(summary.latestUserTitle ? { latestTitle: summary.latestUserTitle } : {}),
     filePath,
     cwd,
     ...(activityAt !== undefined ? { activityAt } : {})
@@ -129,7 +127,7 @@ async function parsePiTranscript(filePath: string): Promise<ImportCandidate | nu
 }
 
 function createSummary(): PiTranscriptSummary {
-  return { sessionId: null, cwd: null, firstUserTitle: null, latestUserTitle: null, updatedAt: null }
+  return { sessionId: null, cwd: null, firstUserTitle: null, updatedAt: null }
 }
 
 function consumeRecord(summary: PiTranscriptSummary, record: Record<string, unknown>): void {
@@ -139,20 +137,14 @@ function consumeRecord(summary: PiTranscriptSummary, record: Record<string, unkn
     summary.cwd ??= extractString(record.cwd)
     return
   }
-  if (record.type !== 'message') {
-    return
+  if (record.type !== 'message' || summary.firstUserTitle !== null) {
+    return // 首条用户消息一旦拿到,其余消息对导入候选无贡献
   }
   const message = asRecord(record.message)
   if (extractString(message?.role) !== 'user') {
     return // role=system 是 harness 注入的系统提示,role=assistant/toolResult 也不是人打的字
   }
-  const title = normalizeTitleText(messageText(message?.content) ?? '')
-  if (title === null) {
-    return
-  }
-  // 首条用户消息仍作导入候选标题;最新一条供「标题跟随对话」使用(J-022 简化:新建会话标题随对话演进)
-  summary.firstUserTitle ??= title
-  summary.latestUserTitle = title
+  summary.firstUserTitle = normalizeTitleText(messageText(message?.content) ?? '')
 }
 
 // 时间线只保留「最后活动时间」:导入列表按它倒序(T6 契约「列表按 activityAt 倒序」)
