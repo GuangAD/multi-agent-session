@@ -83,7 +83,7 @@
 
 ## J-014 建终端即建 shell 记录,agent 接管时复用
 
-- 状态:有效 · 2026-12-05 · 来源:用户裁决(T8 评审发现 brief 第 5 节第 34/35 条与第 53 条冲突)
+- 状态:已取代(被 J-022)· 2026-12-05 · 来源:用户裁决(T8 评审发现 brief 第 5 节第 34/35 条与第 53 条冲突)
 - 判断:在项目目录新建终端后,先用唯一名反查到新 tab 的 terminal 地址,立刻经 CLI `session create --project <id>` 建一条 `agentId:null`、`state:live` 的 shell 记录,并 `record claim --id --terminal <terminal>` 绑定;观测器首次识别到 agent 时用 `record set-agent` / `set-external` 更新这条记录,不新建。项目外空终端仍按 brief 第 5 节第 38 条不显示。此判断取代 brief 第 5 节第 53 条「全新会话不登记记录,由观测器自然创建」。brief 本轮冻结不改,门 3 收尾时统一修订该条。
 - 波及:T10 新建会话菜单与 T8 观测器的接管分支;I2 第 10/11 条与 I1 第 13 条验收;空终端会占用一条 shell 行,靠项目归属过滤与退出态收口,不引入保留上限。
 
@@ -116,6 +116,13 @@
 - 状态:有效 · 2026-12-08 · 来源:落盘探针真机实测 + gpui-kit scheduler 源码核读(worktree 分支下拉,plan.md 2026-12-08 变更登记;上承 2026-12-07 实验的「根因未锁定」)
 - 判断:QuickJS 的 promise 续体只在「脚本入口点」(click/change/timer/load/渲染帧尾)被排空——**弹层副本的 UI 一静止,副本里 `await` 之后的流程即冻结**。副本里发起的子进程**会真实执行**(副作用落盘),但 JS 流程停在 job 队列里不再推进,表现为「挂死/半完成」;主副本有观测器 timer(自带入口点)永不冻结。因此:①弹层需要的数据由主副本预取、经 openOverlay props 下传(如 `openWorktreeDialog` 预取 worktree list + branches);②弹层发起的操作只写 shared 信号,主副本泵消费后在主侧执行(`projects.worktreeSignal` / `projects.sessionStartSignal`,参考 `main.js` 的 consumeWorktreeSignal / consumeSessionStartSignal;120ms 快泵补偿轮询延迟)。UI 组件内覆盖(gpui-kit `Popup`)在弹层里渲染正常,与独立开层是两回事。
 - 波及:任何要在弹层里读记录/起子进程的新特性(先想 props 带什么、信号带什么,而不是弹层自己 exec);`herdr-app check` 与桩宿主覆盖不到(静止副本只在真机发生),验收必须真机;排查「副作用已落盘但流程断裂」的半完成态先查入口点(实例:worktree/test2)。
+
+## J-022 会话创建单一入口:新建即定身份,观测器只跟踪不创建
+
+- 状态:有效 · 2026-12-10 · 来源:`docs/plans/2026-12-10-session-simplify/brief.md` 第 5 节
+- 判断:①会话记录只由应用菜单新建产生——选 agent 直接 `agentId=<agent>`(不再先建 shell 记录等接管,取代 J-014 的两段式);空终端建 shell 记录。②观测器降级为跟踪者:删除 create/newProject 动作(项目外跑 agent 不再自动登记项目与记录),保留终端实况镜像(agent 进/退/换 → agentId 跟随;终端死 → exited)。③导入功能整体移除(菜单项、导入函数、CLI import 命令组);scan 保留(backfill 依赖);存量 imported 记录作数据保留,origin 枚举不变。
+- 取代:J-014(「建终端即建 shell 记录,agent 接管时复用」的两段式被「新建即定身份」取代)
+- 波及:observer.js diffTabs(create/newProject/fresh/shellRecord 分支删除)、main.js 动作执行、new-session.js(记录直接带 agentId)、menus.js 与 confirm-dialogs.js(导入入口删除)、CLI commands/import 与 run-import 删除、usage/dispatch/e2e 测试同步
 
 ## J-020 建 worktree 会话不经确认层
 
