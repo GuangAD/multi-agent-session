@@ -143,30 +143,8 @@ function initRepo(dir: string): void {
   git(dir, ['commit', '-m', 'init'])
 }
 
-// 伪造 claude 存储:~/.claude/projects/<编码桶名>/<会话 id>.jsonl。桶名规则是 agent 侧的
-// 存储布局约定(非字母数字逐字符换 '-'),这里造夹具,不消费被测实现的编码函数
+// 续接参数用的外部会话 id:resume 只做 argv 拼装,不校验存在性,任意 uuid 形即可
 const E2E_SESSION_ID = '7e2e0000-aaaa-4bbb-8ccc-dddd00001111'
-const E2E_TITLE = '端到端验收会话'
-
-function claudeBucketName(projectPath: string): string {
-  return projectPath.replace(/[^a-zA-Z0-9]/g, '-')
-}
-
-function writeClaudeTranscript(agentHome: string, projectPath: string): void {
-  const bucket = join(agentHome, '.claude', 'projects', claudeBucketName(projectPath))
-  mkdirSync(bucket, { recursive: true })
-  const lines = [
-    JSON.stringify({
-      type: 'user',
-      sessionId: E2E_SESSION_ID,
-      cwd: projectPath,
-      timestamp: '2026-12-05T10:00:00.000Z',
-      message: { role: 'user', content: '把端到端链路验收一遍' }
-    }),
-    JSON.stringify({ type: 'custom-title', sessionId: E2E_SESSION_ID, customTitle: E2E_TITLE })
-  ]
-  writeFileSync(join(bucket, `${E2E_SESSION_ID}.jsonl`), `${lines.join('\n')}\n`, 'utf8')
-}
 
 interface ProjectView {
   id: string
@@ -195,15 +173,12 @@ function sessionsOnDisk(storePath: string): { id: string; origin: string; extern
 
 describe('CLI 端到端(真子进程黑盒,T7)', () => {
   // spec 覆盖标准「模块间集成 · 命令层」第 1 行;T7 完成标准 1
-  it('全链路六步:project add → session create → import → resume → worktree create → remove,每步退 0 且 stdout 可 JSON.parse', async () => {
+  it('全链路五步:project add → session create → resume → worktree create → remove,每步退 0 且 stdout 可 JSON.parse', async () => {
     const root = makeTempDir('soloport-e2e-flow-')
     const storePath = join(root, 'store.sqlite')
-    const agentHome = join(root, 'agent-home')
     const repo = join(root, 'repo')
     initRepo(repo)
-    // store 里的项目路径经 addProject 归一(正斜杠),transcript cwd 写同一形状,归一化比较必然相等
-    writeClaudeTranscript(agentHome, repo.replace(/\\/g, '/'))
-    const env = envFor(storePath, agentHome)
+    const env = envFor(storePath)
 
     // ① 加项目
     const added = await runCliProcess(['project', 'add', '--path', repo], env)
@@ -224,13 +199,7 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
     expect(session.projectId).toBe(project.id)
     expect(session.agentId).toBe('claude')
 
-    // ③ 导入(期望值来源:spec 集成表第 1 行,import 返回 {imported:1})
-    const imported = await runCliProcess(['import', '--project', project.id, '--agent', 'claude'], env)
-    expect(imported.code).toBe(0)
-    expect(imported.stderr).toBe('')
-    expect(dataOf(imported.json)).toMatchObject({ imported: 1, skipped: 0 })
-
-    // ④ 出续接参数(claude 续接 argv 同源 Orca agent-resume-argv:['claude','--resume',id])
+    // ③ 出续接参数(claude 续接 argv 同源 Orca agent-resume-argv:['claude','--resume',id])
     const resumed = await runCliProcess(
       ['resume', '--agent', 'claude', '--external', E2E_SESSION_ID],
       env
@@ -243,7 +212,7 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
       unsupportedResume: false
     })
 
-    // ⑤ 建 worktree(目录固定 <项目>/.worktree/<名称>,brief 第 5 节第 8 条)
+    // ④ 建 worktree(目录固定 <项目>/.worktree/<名称>,brief 第 5 节第 8 条)
     const worktreeName = 'feat-e2e'
     const worktreePath = join(repo, '.worktree', worktreeName)
     const wt = await spawnCli(
@@ -264,7 +233,7 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
       expect(existsSync(worktreePath)).toBe(true)
     }
 
-    // ⑥ 删 worktree
+    // ⑤ 删 worktree
     const removed = await spawnCli(
       ['worktree', 'remove', '--project', project.id, '--name', worktreeName],
       env
@@ -282,16 +251,11 @@ describe('CLI 端到端(真子进程黑盒,T7)', () => {
       expect(existsSync(worktreePath)).toBe(false)
     }
 
-    // 磁盘实况:库可解析(没写坏),自建记录与导入记录都在
+    // 磁盘实况:库可解析(没写坏),自建记录在
     const rows = sessionsOnDisk(storePath)
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(1)
     expect(rows.some((row) => row.id === session.id && row.origin === 'created')).toBe(true)
-    expect(
-      rows.some(
-        (row) => row.external_session_id === E2E_SESSION_ID && row.origin === 'imported'
-      )
-    ).toBe(true)
-  }, 30_000) // 六步真子进程链(含 git 与 import 扫描),机器负载下 5s 默认超时会假红
+  }, 30_000) // 五步真子进程链(含 git),机器负载下 5s 默认超时会假红
 
   // spec 集成表第 2 行 + brief 第 7 节 I1 第 10 条:未知 id 退 1,结构化错误,stdout 为空
   it('失败封套(未知 id):session get --id nope 退 1、code SESSION_NOT_FOUND、stdout 空', async () => {

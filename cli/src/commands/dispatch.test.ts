@@ -309,17 +309,16 @@ describe('错误载体校验', () => {
 })
 
 describe('--help 与注册表', () => {
-  it('--help:退出码 0,八组各占一行(组行形状 + 组顺序)', async () => {
+  it('--help:退出码 0,各组各占一行(组行形状 + 组顺序)', async () => {
     const captured = captureStreams()
     await expect(runCli(['--help'])).resolves.toBe(0)
 
-    // 期望值来源:spec.md「命令面」八组 + T3 契约追加的 serve 组(T3 完成标准 1)
+    // 期望值来源:spec.md「命令面」八组 + T3 增 serve 组、J-022 删 import 组(会话简化 brief)
     const groups = [
       'project',
       'session',
       'record',
       'scan',
-      'import',
       'resume',
       'worktree',
       'settings',

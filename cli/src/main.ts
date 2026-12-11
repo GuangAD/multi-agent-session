@@ -9,7 +9,6 @@
 import './commands/project.js'
 import './commands/record.js'
 import './commands/scan.js'
-import './commands/import.js'
 import './commands/resume.js'
 import './commands/session.js'
 import './commands/settings.js'
