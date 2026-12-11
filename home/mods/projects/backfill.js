@@ -143,6 +143,43 @@ async function writeBack(sessionId, candidate) {
 }
 
 /**
+ * 用途：标题跟随(J-022 简化):对活跃且未锁定的会话重扫 agent 存储,把记录标题刷新为
+ * candidate.latestTitle(pi:最新一条用户消息)/ externalTitle(claude:custom-title 等四级标题)。
+ * 怎么用：main.js 的泵每 FOLLOW_SWEEP_MS 起一次(owner: null);按 externalSessionId 精确匹配候选,
+ * 标题没变就不写;record.titleNamed(用户手动改名)的记录跳过。
+ * 出错时：单条失败只记日志,不影响其余记录。
+ * @param {Array<{id: string, agentId?: string, externalSessionId?: string, title?: string, titleNamed?: boolean, projectId?: string}>} records
+ * @param {Array<{id: string, path: string}>} projects
+ */
+export async function refreshTitles(records, projects) {
+  const pathById = new Map();
+  for (const p of projects || []) {
+    if (p && typeof p.id === "string") pathById.set(p.id, typeof p.path === "string" ? p.path : "");
+  }
+  for (const record of records || []) {
+    if (!record || record.state !== "live" || record.titleNamed === true) continue;
+    const agentId = typeof record.agentId === "string" ? record.agentId : "";
+    const external = typeof record.externalSessionId === "string" ? record.externalSessionId : "";
+    if (agentId === "" || external === "") continue;
+    const folder = pathById.get(record.projectId) ?? "";
+    if (folder === "") continue;
+    try {
+      const candidates = await scanList(folder, agentId);
+      const hit = candidates.find((c) => c && c.externalSessionId === external);
+      const title = hit && typeof hit.latestTitle === "string" && hit.latestTitle !== ""
+        ? hit.latestTitle
+        : (hit && typeof hit.externalTitle === "string" ? hit.externalTitle : "");
+      if (title !== "" && title !== record.title) {
+        await callCli(["record", "set-external", "--id", record.id, "--external", external, "--title", title]);
+        console.log(`projects: 会话标题跟随更新:${record.id.slice(0, 8)} → ${title.slice(0, 40)}`);
+      }
+    } catch (error) {
+      console.log(`projects: 标题跟随扫描失败:${error && error.message}`);
+    }
+  }
+}
+
+/**
  * 用途：续接后把新对话的 agent 侧 id 写回记录(契约函数节 backfillExternal)。
  * 怎么用：main.js 的泵从 takeBackfillJobs() 取到待办后调用;每 SCAN_POLL_MS 扫一次、上限 SCAN_WINDOW_MS;
  * 命中即 `record set-external --id --external [--title]`;同一 agent + 目录同一时刻只跑一个回填(并发上限)。

@@ -24,7 +24,7 @@ import { view } from "./model.js";
 import { isRail } from "./layout.js";
 import { staleSessionIds, startSpinnerLoop } from "./rows.js";
 import { renderTree } from "./tree.js";
-import { backfillExternal, takeBackfillJobs } from "./backfill.js";
+import { backfillExternal, queueBackfill, refreshTitles, takeBackfillJobs } from "./backfill.js";
 import { startWorktreeFlow } from "./confirm-dialogs.js";
 import { openNewSession } from "./new-session.js";
 import { createAgentMenu, openAgentMenu, renderAgentMenu } from "./new-session.js";
@@ -51,6 +51,7 @@ const WORKTREE_SIGNAL_KEY = "projects.worktreeSignal";
 const SESSION_START_KEY = "projects.sessionStartSignal";
 /** 信号快泵周期:只读信号键,补偿观测器泵 1s 节拍的交互延迟(J-019 架构的配套值)。 */
 const SIGNAL_PUMP_MS = 120;
+const FOLLOW_SWEEP_MS = 30000; // 标题跟随扫描间隔:活跃会话每 30s 重扫一次 agent 侧标题
 
 /**
  * 宿主给的 props(弹层带 overlay 与分派键,布局块是 {})。
@@ -177,6 +178,8 @@ export default class ProjectsSidebar extends View {
     this.degraded = false;        // 连续 COMMAND_RETRIES 轮失败后只读:不再写记录,采样与视图继续
     this.hover = { project: null, session: null }; // 行内锚点悬停状态(T9 渲染态,不持 cx)
     this.reportSeen = new Map();  // 「状态未上报」首见时刻表(行 id → epoch ms),render 随泵刷新
+    this.titleSweepAt = 0;        // 标题跟随上次扫描时刻(毫秒),FOLLOW_SWEEP_MS 节流
+    this.titleSweepBusy = false;  // 标题跟随扫描进行中(防重入)
     this.failRounds = 0;
     this.busy = false;
     // 启动时把已有信号的 at 记下:shared 是持久化的,旧信号不该在新进程里弹一次菜单。
@@ -247,6 +250,7 @@ export default class ProjectsSidebar extends View {
 
       this.mergeActions(actions, now);
       const round = await this.runQueue();
+      this.maybeFollowTitles(cx);
 
       // 提交样本:消失的 tab 若还有活记录绑定,留在 committed,保证退出动作持续可出队
       this.committed = this.commitSample(raw);
@@ -287,6 +291,32 @@ export default class ProjectsSidebar extends View {
         await backfillExternal(job.session, job.params, acx);
       }, { owner: null });
     }
+  }
+
+  /**
+   * 标题跟随(J-022 简化):每 FOLLOW_SWEEP_MS 对「live + 有 agent + 有 externalSessionId +
+   * 未手动改名」的会话重扫一次 agent 存储,标题有变化才写回(titleNamed 锁定不受影响)。
+   * 只在非降级时运行;防重入,同一时刻最多一次扫描。扫描经 callCli(serve 快路径)。
+   */
+  maybeFollowTitles(cx) {
+    if (this.degraded || this.titleSweepBusy) return;
+    const now = Date.now();
+    if (now - this.titleSweepAt < FOLLOW_SWEEP_MS) return;
+    this.titleSweepAt = now;
+    const eligible = this.records.filter(
+      (r) => r && r.state === "live" && r.titleNamed !== true
+        && typeof r.agentId === "string" && r.agentId !== ""
+        && typeof r.externalSessionId === "string" && r.externalSessionId !== ""
+    );
+    if (eligible.length === 0) return;
+    this.titleSweepBusy = true;
+    cx.spawn(async () => {
+      try {
+        await refreshTitles(eligible, this.projects);
+      } finally {
+        this.titleSweepBusy = false;
+      }
+    }, { owner: null });
   }
 
   /** 动作入队(去重、刷新载荷)与「已退出」宽限计时;条件恢复的会话撤销计时与排队动作。 */
@@ -399,6 +429,12 @@ export default class ProjectsSidebar extends View {
           await callCli(["record", "set-agent", "--id", record.id, "--agent", agent ?? ""]);
         }
         await callCli(["record", "touch", "--id", record.id]);
+        // J-022 简化:导入已移除,agent 接管是新会话拿到 externalSessionId 的唯一时机——排队回填。
+        // 注意传采纳后的身份:this.records 快照里的 agentId 还是 set-agent 之前的旧值,
+        // backfillExternal 会因 agentId 为空直接返回。
+        if (agent !== null && (record.externalSessionId ?? "") === "") {
+          queueBackfill({ ...record, agentId: agent }, { projectPath: action.tab.cwd, startedAt: Date.now() });
+        }
         return;
       }
       case "move":
