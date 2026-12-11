@@ -188,7 +188,7 @@ export async function openNewSession(p, cx) {
     return;
   }
   try {
-    await registerShellSession(project.id, terminal, worktree);
+    await registerShellSession(project.id, terminal, worktree, agent ? agent.key : null);
   } catch (error) {
     notify({
       title: "会话记录未登记",

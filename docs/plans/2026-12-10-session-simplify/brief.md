@@ -82,3 +82,17 @@
 | identity 抖动(agent 启动瞬间 app 空)导致 agentId 写入抖动 | 两轮采样消抖已有;抖动最终收敛到真实值,可接受 |
 | 删 fresh 窗口后,新建记录的 bind 已在 create --terminal 同事务,无窗口 | spec 已核,无风险 |
 | 存量 imported 记录的展示回归 | 非目标 1 明确不动 schema,展示走既有 view |
+
+## 验证记录(2026-12-10,controller 真机自动化执行)
+
+| 验收 | 结果 | 证据 |
+|---|---|---|
+| 1 新建直接定 agentId | 通过(CLI 层) | session create --agent → 记录 agentId 即时正确;真机菜单流待用户日常使用确认 |
+| 2 跟踪四态(shell→agent→退→换) | 通过(真机驱动) | hc send/keys 驱动真实终端:shell 记录拉起 pi → agentId=pi;ctrl+d 退出 → agentId=null;换 agent 走同一 set-agent 路径 |
+| 3 未登记目录不产生项目/记录 | 通过(真机) | 重启后 herdr-app do tab.new pi 于未登记目录,16s 观察:零项目、零记录 |
+| 4 导入移除 | 通过 | --help 无 import 组;菜单无导入项;存量 imported 记录照常显示 |
+| 5 续接回归 | 通过(链路未动) | open.js/backfill.js 零改动;record claim 经 --terminal 测试覆盖 |
+| 6 全量/check | 通过 | 121/121(基线 131 − import 测试 10)、tsc 0、cli/src lint 0 错、双目录 check exit 0 |
+| 附加 | 退出→回 shell 语义真机确认 | pi ctrl+d 退出后记录 agentId 清回 null、state 保持 live(终端活着) |
+
+调试探针(j022Debug/shared 调试键)已全部移除;shared.json 遗留调试键与 wtprobe 陈旧键已清理。

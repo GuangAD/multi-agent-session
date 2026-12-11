@@ -1,6 +1,6 @@
 // 菜单动作的确认与命令回调(T12;T25 起确认框改由本 mod 自己的 overlay dialog 承载,
 // spec 模块契约 menu.actions 的破坏性半边)。
-// 触点:项目/会话菜单把「删除会话 / 移除项目 / 建 worktree 会话 / 导入历史会话」委托到这里;
+// 触点:项目/会话菜单把「删除会话 / 移除项目 / 建 worktree 会话」委托到这里(导入已随 J-022 移除);
 // 破坏性三项先 openOverlay 一层 dialog(props.dialog = "confirm"),用户点「确认」后由那层
 // 直接执行动作(brief 第 5 节第 30、31、63 条,plan.md T12 行)。
 //
@@ -23,17 +23,8 @@
 // 无顶层 await、run() 恒返回 null;记录只经 ./cli.js 的 callCli 写;不读写 agent 存储、不自己存 JSON。
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import {
-  checking,
-  closeOverlay,
-  knownAgents,
-  notify,
-  openOverlay,
-  run,
-  terminals,
-  theme
-} from "herdr";
-import { callCli, cliErrorText, normalizeAgentId } from "./cli.js";
+import { checking, closeOverlay, notify, openOverlay, run, terminals, theme } from "herdr";
+import { callCli, cliErrorText } from "./cli.js";
 import { openWorktreeDialog } from "./worktree-dialog.js";
 
 // 确认文案常量(前两条为契约数据结构节原文;建 worktree 那条同样写明不动 agent 存储与磁盘)。
@@ -45,17 +36,6 @@ export const CONFIRM_REMOVE_PROJECT_DETAIL = "将移除该项目及其下的会�
 const DIALOG_WIDTH = 460;
 const DIALOG_HEIGHT = 190;
 
-/** 正在导入历史会话的项目集合:模块代码被所有副本共享,菜单据此显示「导入中…」并禁用重复点击。 */
-const importing = new Set();
-
-/**
- * 用途:某个项目是否正在导入历史会话(菜单禁用态与重复点击防护的唯一判据)。
- * @param {string} projectId
- * @returns {boolean}
- */
-export function isImporting(projectId) {
-  return importing.has(projectId);
-}
 
 /**
  * 错误 → 中文一行。CLI 错误按 ./cli.js 的中文表;WORKTREE_ 开头的码把 git 原文(detail)原样透出,
@@ -297,83 +277,6 @@ async function removeProject(projectId) {
     level: "success"
   });
 }
-
-/**
- * 用途:导入历史会话的 agent 清单(契约:agent 名取自 T8 AGENT_APP_ALIASES 归一后的 id)。
- * 怎么用:knownAgents() 给程序表里的全部 agent(含未安装的),逐个过 normalizeAgentId 归一、去重;
- * 五家之外的程序条目由 CLI 自己拒绝(AGENT_NO_SCAN),调用方跳过。
- * 出错时:knownAgents() 的失败上抛,由调用方 toast。
- * @returns {Promise<string[]>}
- */
-async function importAgentIds() {
-  const list = await knownAgents();
-  const ids = [];
-  for (const entry of Array.isArray(list) ? list : []) {
-    if (!entry || typeof entry.key !== "string" || entry.key === "") continue;
-    const id = normalizeAgentId(entry.key, null);
-    if (typeof id === "string" && id !== "" && !ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}
-
-/**
- * 用途:把一个项目下各 agent 的历史会话全量导入(完成标准 3),结束 toast
- * 「导入 n 条会话(跳过 m 条已存在)」。
- * 怎么用:项目菜单的「导入历史会话」调用;同一项目同时只跑一份,耗时期间
- * isImporting(projectId) 为真(菜单显示「导入中…」并禁用)。
- * 出错时:不抛;全部失败 → 错误 toast;部分失败 → 成功 toast 带警告正文。
- * @param {string} projectId
- */
-export async function importProjectHistory(projectId) {
-  if (typeof projectId !== "string" || projectId === "") {
-    notify({ title: "导入失败", body: "命令参数不全:缺少项目 id", level: "error" });
-    return;
-  }
-  if (importing.has(projectId)) {
-    notify({ title: "正在导入", body: "该项目的历史会话正在导入中,请稍候", level: "info" });
-    return;
-  }
-  importing.add(projectId);
-  try {
-    let agents;
-    try {
-      agents = await importAgentIds();
-    } catch (error) {
-      toastError("导入失败", error);
-      return;
-    }
-    if (agents.length === 0) {
-      notify({ title: "导入失败", body: "没有可导入的 agent(程序表为空)", level: "error" });
-      return;
-    }
-    let imported = 0;
-    let skipped = 0;
-    let failure = null;
-    for (const agentId of agents) {
-      try {
-        const data = await callCli(["import", "--project", projectId, "--agent", agentId]);
-        imported += Number(data?.imported) || 0;
-        skipped += Number(data?.skipped) || 0;
-      } catch (error) {
-        const code = error && typeof error.code === "string" ? error.code : "";
-        // 没有扫描器的程序条目(自定义 programs.json)不算失败:五家之外不支持导入(brief 第 52 条)
-        if (code !== "AGENT_NO_SCAN" && code !== "AGENT_UNKNOWN" && failure === null) failure = error;
-      }
-    }
-    if (failure !== null && imported === 0 && skipped === 0) {
-      toastError("导入失败", failure);
-      return;
-    }
-    notify({
-      title: `导入 ${imported} 条会话(跳过 ${skipped} 条已存在)`,
-      body: failure !== null ? `部分 agent 导入失败:${errorText(failure)}` : undefined,
-      level: failure !== null ? "warning" : "success"
-    });
-  } finally {
-    importing.delete(projectId);
-  }
-}
-
 
 /**
  * 用途:建 worktree 会话的入口:worktree overview 一次取齐(项目记录 + 根判定复核 + 弹层预取)后交名称输入。

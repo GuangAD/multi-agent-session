@@ -258,39 +258,14 @@ export function diffTabs(p) {
       }
       continue;
     }
-    const shellRecord = candidates.find((r) => r.agentId === null);
-    if (shellRecord && identity !== null) {
-      // shell 记录首次被 agent 接管:更新原记录,不新建(brief 第 35 条)
-      if (project && shellRecord.projectId !== project.id) {
-        actions.push({ kind: "move", sessionId: shellRecord.id, projectId: project.id });
-      }
-      actions.push({ kind: "adopt", tab, sessionId: shellRecord.id });
+    // J-022 跟踪:终端已绑定活记录但身份与记录不一致 → 镜像更新(adopt 动作内按 tab 身份落
+    // agentId:agent 进/换 → 更新为该 agent;agent 退、回 shell → 清回 null),不新建记录。
+    const bound = candidates[0];
+    if (bound) {
+      actions.push({ kind: "adopt", tab, sessionId: bound.id });
       continue;
     }
-    // 新建记录已建但 bind-terminal 还没落上(上一轮 create 半途失败):窗口内认领,防重复建。
-    // 这是 now 入参的用途:与记录 createdAt 比较(CREATE_MATCH_MS 内才算「刚建」)。
-    const freshAge = (r) => (typeof r.createdAt === "string" ? now - Date.parse(r.createdAt) : NaN);
-    const fresh = records
-      .filter(
-        (r) =>
-          r && r.state === "live" && !r.terminalId && (r.agentId ?? null) === identity &&
-          (!project || r.projectId === project.id) &&
-          Number.isFinite(freshAge(r)) && freshAge(r) >= 0 && freshAge(r) <= CREATE_MATCH_MS
-      )
-      .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))[0];
-    if (fresh) {
-      actions.push({ kind: "adopt", tab, sessionId: fresh.id });
-      continue;
-    }
-    // park 哨兵(I2):只承担「不误判退出」与认领/身份解析,延续不是新会话——不出 create/newProject
-    // (否则 cwd:"" 会触发 newProject("")反复失败,单个 parked 终端卡死 3 轮即全局降级只读);
-    // move 同理不可达(哨兵 cwd 为空 → matchProject 恒 null);认领/接管路径的 adopt 保留。
-    if (identity !== null && !isParkSentinel(tab)) {
-      // 项目外识别到 agent:以该目录自动新建项目并归属(brief 第 39 条);newProject 先于 create 进队
-      if (!project) actions.push({ kind: "newProject", path: tab.cwd });
-      actions.push({ kind: "create", tab });
-    }
-    // 项目外的空终端完全不产生记录(brief 第 38 条)
+    // 未登记终端(J-022):创建只有应用菜单一条路——不产生项目,也不产生记录
   }
 
   // Phase B:退出。prev 里还绑着该记录的 tab 且当前样本条件已破才出动作

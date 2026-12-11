@@ -39,7 +39,6 @@ import {
   collectTabs,
   diffTabs,
   identityOf,
-  matchProject,
   sessionLiveHolds
 } from "./observer.js";
 
@@ -136,16 +135,12 @@ function sampleKey(sample) {
 /** 动作去重键:同类同目标的动作在队列里只留一条(载荷随最新采样刷新,次序保持 newProject 先于 create)。 */
 function actionKey(action) {
   switch (action.kind) {
-    case "create":
-      return `create:${action.tab.tab}`;
     case "adopt":
       return `adopt:${action.sessionId}`;
     case "exit":
       return `exit:${action.sessionId}`;
     case "move":
       return `move:${action.sessionId}:${action.projectId}`;
-    case "newProject":
-      return `newProject:${action.path}`;
     default:
       return String(action.kind);
   }
@@ -177,7 +172,6 @@ export default class ProjectsSidebar extends View {
     this.pendingExit = new Map(); // sessionId → 首次判退时刻(「已退出」宽限期计时)
     this.records = [];            // CLI 快照:session list 的 {sessions}
     this.projects = [];           // CLI 快照:project list 的 {projects}
-    this.newProjects = new Map(); // 本轮新建项目 path → project(newProject 成功后供 create 解析归属)
     this.rows = null;             // model.view 产物(T9 的数据源)
     this.error = null;            // 最近一条中文错误(侧栏顶部提示由 T9 渲染)
     this.degraded = false;        // 连续 COMMAND_RETRIES 轮失败后只读:不再写记录,采样与视图继续
@@ -250,6 +244,7 @@ export default class ProjectsSidebar extends View {
         projects: this.projects,
         now
       });
+
       this.mergeActions(actions, now);
       const round = await this.runQueue();
 
@@ -380,57 +375,9 @@ export default class ProjectsSidebar extends View {
     return { failed, executed };
   }
 
-  /** create 的归属解析:CLI 快照 + 本轮新建项目(含 PROJECT_EXISTS 后按路径解析回来的)。 */
-  resolveProject(tab) {
-    const known = [...this.projects, ...this.newProjects.values()];
-    return matchProject(tab.cwd, known);
-  }
-
   /** 单个动作 → soloport-cli 命令(逐条 exec;失败抛出,由 runQueue 记错误并保留重试)。 */
   async runAction(action) {
     switch (action.kind) {
-      case "newProject": {
-        try {
-          const data = await callCli(["project", "add", "--path", action.path]);
-          this.newProjects.set(action.path, data.project);
-        } catch (error) {
-          if (error.code !== "PROJECT_EXISTS") throw error;
-          // 已存在不算失败:重拉清单,按路径解析出现有项目 id
-          const data = await callCli(["project", "list"]);
-          const hit = (Array.isArray(data?.projects) ? data.projects : []).find(
-            (p) => matchProject(action.path, [p]) !== null
-          );
-          if (!hit) throw error;
-          this.newProjects.set(action.path, hit);
-        }
-        return;
-      }
-      case "create": {
-        const project = this.resolveProject(action.tab);
-        if (!project) {
-          const error = new Error("找不到会话所属项目");
-          error.code = "PROJECT_NOT_FOUND";
-          throw error;
-        }
-        const agent = identityOf(action.tab);
-        const created = await callCli([
-          "session",
-          "create",
-          "--project",
-          project.id,
-          ...(agent !== null ? ["--agent", agent] : [])
-        ]);
-        // 建完立刻绑定终端;绑定失败整条算失败,下轮由 diffTabs 的「刚建记录」认领窗口续上,不重复建
-        await callCli([
-          "record",
-          "bind-terminal",
-          "--id",
-          created.session.id,
-          "--terminal",
-          action.tab.terminal
-        ]);
-        return;
-      }
       case "adopt": {
         const record = this.records.find((r) => r && r.id === action.sessionId);
         if (!record) return; // 记录已被删除等:无事可写

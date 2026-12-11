@@ -1,6 +1,6 @@
 // 两类右键菜单(T12;T25 起改由 openOverlay 的 popup 弹层承载,
 // spec 模块契约 projects.projectMenu;brief 第 5 节第 30、31、63、64、65 条)。
-// 项目行七项(新建会话 / 导入历史会话 / 建 worktree 会话 / 重命名项目 / 在资源管理器中打开 /
+// 项目行六项(新建会话 / 建 worktree 会话 / 重命名项目 / 在资源管理器中打开 /
 // 在终端中打开 / 移除项目…),会话行五项(打开 / 重命名 / 复制工作目录 / 在资源管理器中打开 /
 // 删除会话…);「⋯」按钮打开同一张项目菜单(不另做一套)。不可用项 disabled 而不是隐藏;
 // 唯一例外是「建 worktree 会话」:is-root 为假(或还不知道)时整项隐藏。
@@ -13,9 +13,6 @@
 // 破坏性动作委托 confirm-dialogs.js(先关本菜单,再 openOverlay 出确认框;确认后由那层执行动作);
 // 重命名委托 rename-dialog.js 的自绘输入层。本文件只管「条目表 + 弹层 + 打开目录」。
 //
-// 导入历史会话是本文件唯一不关菜单的动作:耗时期间菜单项显示「导入中…」并禁用重复点击,
-// 结果由 toast 报告(菜单留着等用户 Esc,避免导入结束时误关后来打开的别的弹层)。
-//
 // mod 纪律:无 npm、不持有 cx(cx 只作参数/事件处理器的 Context)、cx.timer 不用、无 setTimeout、
 // 无顶层 await、run() 恒返回 null;记录与 CLI 交互全部经 ./cli.js 与 confirm-dialogs.js。
 import { div } from "gpui-kit";
@@ -24,12 +21,7 @@ import { checking, closeOverlay, exec, notify, openOverlay, setShared, shared, t
 import { callCli, cliErrorText } from "./cli.js";
 import { AGENTS_KEY, openAgentMenu } from "./new-session.js";
 import { openSessionById } from "./open.js";
-import {
-  importProjectHistory,
-  isImporting,
-  openDeleteSessionConfirm,
-  openRemoveProjectConfirm
-} from "./confirm-dialogs.js";
+import { openDeleteSessionConfirm, openRemoveProjectConfirm } from "./confirm-dialogs.js";
 import { openRenameDialog } from "./rename-dialog.js";
 
 /** 菜单宽度(与 T10 的 agent 菜单同量级;菜单自己用,不导出)。 */
@@ -39,7 +31,7 @@ const MENU_CHROME_H = 10;      // 容器 p(5) 的上下内边距
 
 /** 弹层行数:项目菜单七项 + 分隔线(「建 worktree 会话」隐藏时留一行余量),会话菜单五项 + 分隔线。
  *  高度 = 行数 × 30 + 10(每行 30px + 容器内边距);分隔线只占 9px,余量正好兜住。 */
-const PROJECT_MENU_ROWS = 8;
+const PROJECT_MENU_ROWS = 7;
 const SESSION_MENU_ROWS = 6;
 
 /**
@@ -154,14 +146,12 @@ function copyText(cx, text, title) {
 
 /**
  * 用途:声明一个项目行的右键条目表(契约函数节 projectMenu)。
- * 怎么用:纯函数;可用条件在调用时求值(isRepoRoot / 是否正在导入 / 是否装了 agent)。
+ * 怎么用:纯函数;可用条件在调用时求值(isRepoRoot / 是否装了 agent)。
  *   不可用项 disabled 而不是隐藏;「建 worktree 会话」按 isRepoRoot 整项隐藏。
- *   env.close 关掉承载这张表的 popup(T25:overlay id 在菜单状态上,条目表只拿到关闭函数);
- *   env.importNow 是菜单自己给「导入历史会话」的落地函数(要显示「导入中…」,动作必须落在菜单里),
- *   缺它时该项 disabled(只有打开菜单的那条路会给)。
+ *   env.close 关掉承载这张表的 popup(T25:overlay id 在菜单状态上,条目表只拿到关闭函数)。
  * 出错时:不抛;id/name/path 缺字段按空串(项照出,只是相关动作禁用)。
  * @param {{id?: string, name?: string, path?: string}} p
- * @param {{isRepoRoot?: boolean, importing?: boolean, noAgent?: boolean, importNow?: (cx: import("gpui-kit").Context) => void, close?: () => void}} env
+ * @param {{isRepoRoot?: boolean, noAgent?: boolean, close?: () => void}} env
  * @returns {MenuItem[]}
  */
 export function projectMenu(p, env) {
@@ -170,7 +160,6 @@ export function projectMenu(p, env) {
   const path = p && typeof p.path === "string" ? p.path : "";
   const state = env && typeof env === "object" ? env : {};
   const close = typeof state.close === "function" ? state.close : () => {};
-  const importing = state.importing === true;
   const items = [
     /** @type {MenuItem} */ ({
       id: "new-session",
@@ -179,15 +168,6 @@ export function projectMenu(p, env) {
       run: () => {
         close();
         openAgentMenu({ projectId: id, path });
-      }
-    }),
-    /** @type {MenuItem} */ ({
-      id: "import",
-      label: importing ? "导入中…" : "导入历史会话",
-      disabled: importing || id === "" || typeof state.importNow !== "function",
-      run: (cx) => {
-        // 不关菜单:导入期间菜单项就地显示「导入中…」(完成标准 3 的禁用态)
-        if (typeof state.importNow === "function") state.importNow(cx);
       }
     }),
     ...(state.isRepoRoot === true
@@ -466,29 +446,6 @@ export function openProjectMenu(projectId) {
 }
 
 /**
- * 「导入历史会话」的菜单内落地:菜单不关、条目转「导入中…」并禁用,任务 owner: null
- * (侧栏与菜单都不等它);结束时清标志并重绘,toast 由 importProjectHistory 给。
- * @param {any} state
- * @param {import("gpui-kit").Context} cx 点击给的 Context
- */
-function startMenuImport(state, cx) {
-  if (state.importRun === true) return;
-  state.importRun = true;
-  cx.notify();
-  cx.spawn(async (acx) => {
-    try {
-      await importProjectHistory(state.projectId);
-    } catch (error) {
-      notify({ title: "导入失败", body: (error && error.message) || String(error), level: "error" });
-    } finally {
-      state.importRun = false;
-      // 修复轮 1 / M1:导入结束(成功或失败)都要重绘,否则「导入中…」会粘在菜单上
-      repaint(acx);
-    }
-  }, { owner: null });
-}
-
-/**
  * 用途:打开会话行右键菜单(完成标准 1 的五项)。
  * 怎么用:rows.js 的右键处理器调用;经 openOverlay 开一层 popup(props.menu = "session"),
  * 工作目录在弹层自己的 init 任务里经 session get + project list 补齐(title 先用行上的)。
@@ -550,7 +507,6 @@ export function createMenuOverlay(p, cx) {
         projectId: p && typeof p.projectId === "string" ? p.projectId : "",
         project: null,
         isRepoRoot: false,
-        importRun: false,
         items: () => projectMenu(
           {
             id: state.projectId,
@@ -559,9 +515,7 @@ export function createMenuOverlay(p, cx) {
           },
           {
             isRepoRoot: state.isRepoRoot,
-            importing: state.importRun === true || isImporting(state.projectId),
             noAgent: noInstalledAgent(),
-            importNow: (clickContext) => startMenuImport(state, clickContext),
             close: () => closeMenu(state)
           }
         )
